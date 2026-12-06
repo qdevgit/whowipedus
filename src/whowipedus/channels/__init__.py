@@ -1,0 +1,6 @@
+"""Chat channels (driving adapters): one module per platform, each with `run(handle, *, token)`.
+
+A channel parses user commands into AnalyzeRequest, calls the HandleRequest port and formats
+the AnalysisResult for its platform. It imports only whowipedus.schemas and its platform SDK,
+which is an optional extra: the composition root imports a channel only when it is configured.
+"""
