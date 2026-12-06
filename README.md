@@ -67,7 +67,7 @@ Create an API client at https://www.warcraftlogs.com/api/clients/ and put its ID
 
 The default analyzer, `claude_terminal`, runs the Claude Code CLI on the machine that runs the bot, on that person's own Claude Code login. Install Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`) and run `claude` once to log in.
 
-Each check uses Claude Opus 5.5 at low effort, with prompt caching off, whatever model you pick in Claude Code itself. That costs about $0.12 at API prices and takes about 20 seconds. On fights we tested, the answers matched Claude Code's default settings, which cost about $0.37 and took 85 seconds. `MODEL` and `EFFORT` in `src/whowipedus/analyzers/claude_terminal.py` set this.
+Each check uses Claude Opus 5.5 at medium effort, with prompt caching off, whatever model you pick in Claude Code itself. That costs about $0.14 at API prices and takes about 25 seconds. On fights we tested, the answers matched Claude Code's default settings, which cost about $0.37 and took 85 seconds. `MODEL` and `EFFORT` in `src/whowipedus/analyzers/claude_terminal.py` set this.
 
 A Claude Code login is for its owner's own use, so only you should run `/check`: step 7 below sets that up. For other people to run `/check`, the project needs API access from your organization and the `claude` analyzer, which is not implemented yet.
 
