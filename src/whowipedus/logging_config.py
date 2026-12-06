@@ -1,4 +1,4 @@
-"""Logging setup, called once by each composition root.
+"""Logging setup, called once by each entry point (the `__main__` modules).
 
 The root logger writes to the log file and to stderr, so records from every module and library
 (discord.py, httpx, anthropic) end up in both. Modules never configure logging themselves: they

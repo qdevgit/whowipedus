@@ -1,4 +1,4 @@
-"""wcl-fetch: the fetcher's standalone entry point and composition root (may import config)."""
+"""wcl-fetch: the fetcher's standalone entry point. It reuses the bot's step 1 (wiring)."""
 
 import argparse
 import asyncio
@@ -6,13 +6,10 @@ import json
 from collections.abc import Sequence
 from dataclasses import asdict
 
-import httpx
-
 from whowipedus.config import Settings, load_settings
 from whowipedus.logging_config import configure_logging
 from whowipedus.schemas.logs import FightData, ReportRef
-from whowipedus.warcraftlogs.client import fetch_token
-from whowipedus.warcraftlogs.fetch import fetch_fight
+from whowipedus.warcraftlogs.wiring import fight_fetcher, http_client
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -26,11 +23,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 async def fetch(ref: ReportRef, settings: Settings) -> FightData:
-    async with httpx.AsyncClient(timeout=30) as http:
-        token = await fetch_token(
-            http, client_id=settings.wcl_client_id, client_secret=settings.wcl_client_secret
-        )
-        return await fetch_fight(ref, http=http, token=token)
+    async with http_client() as http:
+        fetch_fight = await fight_fetcher(http, settings)
+        return await fetch_fight(ref)
 
 
 def main(argv: Sequence[str] | None = None) -> None:

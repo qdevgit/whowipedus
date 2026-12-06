@@ -7,4 +7,6 @@ FetchFight port, and on its own as `wcl-fetch`, which prints exactly what an ana
 
 - client: OAuth token and raw GraphQL transport.
 - fetch: GraphQL queries and mapping of their JSON to schemas.
+- wiring: step 1 of the bot, which binds fetch_fight to an HTTP client and token (composition
+  code, may import config).
 """
