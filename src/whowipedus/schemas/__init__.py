@@ -1,0 +1,10 @@
+"""Schemas shared by every layer: frozen dataclasses and ports (callable types).
+
+This package imports nothing else from the project. Everything here is plain data:
+no methods, no IO.
+
+- commands: what a channel hands to the core.
+- logs: what the Warcraft Logs fetcher produces.
+- analysis: what goes to and comes back from an AI analyzer.
+- ports: the function signatures that connect core and adapters.
+"""
