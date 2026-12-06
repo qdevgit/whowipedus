@@ -33,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     settings = load_settings()
     configure_logging(settings.log_file, settings.log_level)
     data = asyncio.run(fetch(ReportRef(args.report, args.fight), settings))
-    print(json.dumps(asdict(data), indent=2))
+    print(json.dumps(asdict(data), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

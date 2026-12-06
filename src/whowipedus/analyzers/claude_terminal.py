@@ -7,21 +7,35 @@ Claude Code installed and logged in on the bot's machine.
 `claude` runs with no tools, so text inside the fight data can't make it read files or run
 commands. It runs in an empty temporary directory, so no project CLAUDE.md ends up in the
 prompt, and without API credentials in its environment, so it always uses the login.
+
+The model and effort are fixed here, not taken from the login's Claude Code settings, and prompt
+caching is off. That is the cheapest setup measured to give the same answers as the default
+(Opus at Claude Code's default effort, cached): about $0.12 per check instead of $0.37, in 20 s
+instead of 85 s. Every fight is a new prompt, so a cache write (2x the input price for the 1-hour
+cache Claude Code uses) is never read back. Re-measure before changing MODEL or EFFORT: Sonnet
+at low or medium effort and Haiku at any effort gave worse answers.
 """
 
 import asyncio
 import json
+import logging
 import os
 import shutil
 import tempfile
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 
 EXECUTABLE = "claude"
+MODEL = "claude-opus-5-5"
+EFFORT = "low"
 TIMEOUT_SECONDS = 600
 API_CREDENTIALS = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"})
+NO_PROMPT_CACHING = MappingProxyType({"DISABLE_PROMPT_CACHING": "1"})
+
+log = logging.getLogger(__name__)
 
 
 def find_executable() -> str | None:
@@ -35,6 +49,8 @@ async def analyze(prompt: Prompt, *, executable: str) -> AnalysisResult:
         stdout, stderr, returncode = await run(
             command(executable, prompt.system), prompt.user, cwd=workdir
         )
+    if stderr.strip():
+        log.warning("claude wrote to stderr:\n%s", stderr.decode(errors="replace").strip())
     return parse_output(stdout, stderr, returncode)
 
 
@@ -42,6 +58,10 @@ def command(executable: str, system_prompt: str) -> list[str]:
     return [
         executable,
         "--print",
+        "--model",
+        MODEL,
+        "--effort",
+        EFFORT,
         "--system-prompt",
         system_prompt,
         "--tools",
@@ -54,8 +74,10 @@ def command(executable: str, system_prompt: str) -> list[str]:
 
 
 def login_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """The environment for `claude`, minus API credentials, so it uses the Claude Code login."""
-    return {name: value for name, value in environ.items() if name not in API_CREDENTIALS}
+    """The environment for `claude`: no API credentials, so it uses the Claude Code login, and
+    prompt caching off, since each prompt is sent once."""
+    kept = {name: value for name, value in environ.items() if name not in API_CREDENTIALS}
+    return kept | NO_PROMPT_CACHING
 
 
 async def run(args: list[str], stdin: str, *, cwd: str) -> tuple[bytes, bytes, int]:
@@ -85,6 +107,7 @@ def parse_output(stdout: bytes, stderr: bytes, returncode: int) -> AnalysisResul
     except json.JSONDecodeError:
         details = stderr.decode(errors="replace").strip()[:500]
         raise RuntimeError(f"claude exited with {returncode}: {details}") from None
+    log.info("claude exited with %d after %s", returncode, usage_summary(output))
     if returncode != 0 or output.get("is_error") or output.get("subtype") != "success":
         raise RuntimeError(
             f"claude failed (exit {returncode}, {output.get('subtype')}): {output.get('result')}"
@@ -93,6 +116,24 @@ def parse_output(stdout: bytes, stderr: bytes, returncode: int) -> AnalysisResul
         analyzer=AnalyzerName.CLAUDE_TERMINAL,
         model=main_model(output),
         text=str(output.get("result") or ""),
+    )
+
+
+def usage_summary(output: Mapping[str, Any]) -> str:
+    """One line on what a run took: time, turns, and tokens and estimated cost per model."""
+    models: dict[str, Any] = output.get("modelUsage") or {}
+    per_model = "; ".join(
+        f"{name}: {usage.get('inputTokens', 0)} input + {usage.get('cacheReadInputTokens', 0)} "
+        f"cache-read + {usage.get('cacheCreationInputTokens', 0)} cache-write tokens, "
+        f"{usage.get('outputTokens', 0)} output tokens, ~${usage.get('costUSD') or 0:.4f}"
+        for name, usage in models.items()
+    )
+    return (
+        f"{(output.get('duration_ms') or 0) / 1000:.1f} s "
+        f"({(output.get('duration_api_ms') or 0) / 1000:.1f} s in the API), "
+        f"{output.get('num_turns', '?')} turn(s), stop reason {output.get('stop_reason')}, "
+        f"~${output.get('total_cost_usd') or 0:.4f} in all; "
+        f"{per_model or 'no model usage reported'}"
     )
 
 

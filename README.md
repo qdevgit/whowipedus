@@ -39,7 +39,11 @@ In the Discord channel set by `DISCORD_CHANNEL_ID`, type `/check`, a space and a
 /check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19
 ```
 
-You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. A link without `fight=` means the last fight in the report.
+You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, deaths with their death recap, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message. Before posting, the bot checks the Markdown and converts what Discord can't show: tables become code blocks, and level 4–6 headings become bold lines. If an answer is ever longer than one message, it's split into several.
+
+Only one `/check` runs at a time. If you run it while another one is running, the bot says so in the channel and starts yours as soon as the earlier one finishes. Several waiting checks run in the order they were sent.
+
+The cooldowns Claude checks (raid cooldowns, externals, personal defensives, healthstones and health potions, battle res and Bloodlust) are a fixed list of English ability names in [`cooldowns.py`](src/whowipedus/warcraftlogs/cooldowns.py). Add abilities there, and the new health potions each expansion. A link without `fight=` means the last fight in the report.
 
 To check fetching and analysis without Discord, run one fight from the terminal. It prints the same analysis the bot would post:
 
@@ -62,6 +66,8 @@ Create an API client at https://www.warcraftlogs.com/api/clients/ and put its ID
 ### Claude Code
 
 The default analyzer, `claude_terminal`, runs the Claude Code CLI on the machine that runs the bot, on that person's own Claude Code login. Install Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`) and run `claude` once to log in.
+
+Each check uses Claude Opus 5.5 at low effort, with prompt caching off, whatever model you pick in Claude Code itself. That costs about $0.12 at API prices and takes about 20 seconds. On fights we tested, the answers matched Claude Code's default settings, which cost about $0.37 and took 85 seconds. `MODEL` and `EFFORT` in `src/whowipedus/analyzers/claude_terminal.py` set this.
 
 A Claude Code login is for its owner's own use, so only you should run `/check`: step 7 below sets that up. For other people to run `/check`, the project needs API access from your organization and the `claude` analyzer, which is not implemented yet.
 
@@ -108,6 +114,15 @@ The bot only uses a slash command, so it needs no privileged intents and only tw
 ### Running
 
 Logs go to the console and to `whowipedus.log` in the directory you start from (rotated at 10 MiB, 5 backups kept). Set `LOG_FILE` and `LOG_LEVEL` to change that.
+
+At the default level, `INFO`, the log has everything that passes through Discord and the analyzer:
+
+- every `/check`: who ran it, in which channel, and the link;
+- every reply the bot posts, in full, including private hints and rejected links;
+- the full prompt sent to the analyzer, including the fight data, and its full answer;
+- what each Claude Code run used: time, turns, tokens per model, and its cost estimate. On a Claude Code login, the cost is an API-price estimate, not a bill.
+
+So the log holds Discord user names and fight data. Keep it private, or set `LOG_LEVEL=WARNING` to log only problems.
 
 ```sh
 uv run --env-file .env whowipedus                 # the bot

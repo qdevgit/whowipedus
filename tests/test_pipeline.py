@@ -5,7 +5,7 @@ from whowipedus.core.pipeline import run_analysis
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
-from whowipedus.schemas.logs import Actor, Death, Fight, FightData, ReportRef
+from whowipedus.schemas.logs import Death, Fight, FightData, ReportRef
 
 URL = "https://www.warcraftlogs.com/reports/abc123?fight=7"
 
@@ -15,14 +15,34 @@ FIGHT_DATA = FightData(
         id=7,
         encounter_id=1,
         name="Test Boss",
-        difficulty=5,
+        zone=None,
+        difficulty="Mythic",
+        size=20,
         kill=False,
-        start_time=0,
-        end_time=300_000,
-        boss_percentage=12.5,
+        duration=300.0,
+        boss_hp_left=12.5,
+        fight_left=12.5,
+        average_item_level=None,
+        phases=(),
     ),
-    actors=(Actor(id=1, name="Tankadin", type="Player", sub_type="Paladin"),),
-    deaths=(Death(actor_id=1, timestamp=120_000, killing_ability="Big Swing"),),
+    players=(),
+    deaths=(
+        Death(
+            player="Лунарчак",
+            time=120.0,
+            killing_ability="Big Swing",
+            overkill=None,
+            damage_taken=(),
+            healing_received=0,
+            last_hits=(),
+        ),
+    ),
+    damage_taken=(),
+    enemy_casts=(),
+    debuffs=(),
+    interrupts=(),
+    dispels=(),
+    damage_to_enemies=(),
 )
 
 
@@ -48,6 +68,7 @@ async def test_sends_question_and_fight_data_to_the_default_analyzer() -> None:
 
     assert result.text.startswith("Why did Tankadin die?")
     assert "Big Swing" in result.text
+    assert "Лунарчак" in result.text  # not escaped to \\u codes, which cost far more tokens
 
 
 async def test_rejects_unconfigured_analyzer_before_fetching() -> None:

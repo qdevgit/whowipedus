@@ -1,0 +1,376 @@
+from whowipedus.schemas.logs import (
+    AbilityDamage,
+    Cooldown,
+    Death,
+    Debuff,
+    Dispel,
+    EnemyCasts,
+    Fight,
+    Hit,
+    Interrupt,
+    NamedAmount,
+    Phase,
+    Player,
+    PlayerDamage,
+    PlayerTimes,
+)
+from whowipedus.warcraftlogs.cooldowns import COOLDOWN_KINDS, EXTERNAL, PERSONAL, RAID, UTILITY
+from whowipedus.warcraftlogs.mapping import (
+    Json,
+    ability_names,
+    actor_names,
+    cooldown_casts,
+    map_damage_taken,
+    map_damage_to_enemies,
+    map_deaths,
+    map_debuffs,
+    map_dispels,
+    map_enemy_casts,
+    map_fight,
+    map_fight_data,
+    map_interrupts,
+    map_players,
+)
+
+START = 1_000_000.0  # the fight's start, in ms from the report's start
+ACTORS = [
+    {"id": 1, "name": "Tank", "type": "Player", "subType": "Paladin"},
+    {"id": 2, "name": "Healer", "type": "Player", "subType": "Priest"},
+    {"id": 3, "name": "Лунарчак", "type": "Player", "subType": "Druid"},
+    {"id": 4, "name": "Wolf", "type": "Pet", "subType": "Pet"},
+    {"id": 50, "name": "Big Boss", "type": "NPC", "subType": "Boss"},
+    {"id": 51, "name": "Add", "type": "NPC", "subType": "NPC"},
+]
+ABILITIES = [
+    {"gameID": 100, "name": "Big Swing"},
+    {"gameID": 101, "name": "Fire Pool"},
+    {"gameID": 102, "name": "Shield Wall"},
+    {"gameID": 103, "name": "Fireball"},
+    {"gameID": 104, "name": "Doom"},
+]
+PLAYER_IDS = {1, 2, 3}
+FRIENDLY = {1, 2, 3, 4}
+NAMES = actor_names(ACTORS)
+ABILITY_NAMES = ability_names(ABILITIES)
+RAW_FIGHT = {
+    "id": 7,
+    "encounterID": 1001,
+    "name": "Test Boss",
+    "difficulty": 5,
+    "size": 20,
+    "kill": False,
+    "startTime": START,
+    "endTime": START + 300_000,
+    "fightPercentage": 39.6,
+    "bossPercentage": 41.5,
+    "averageItemLevel": 334.5,
+    "friendlyPlayers": [1, 2, 3],
+    "phaseTransitions": [{"id": 1, "startTime": START}, {"id": 2, "startTime": START + 174_100}],
+}
+
+
+def at(seconds: float) -> float:
+    return START + seconds * 1000
+
+
+def table(*entries: Json) -> Json:
+    return {"data": {"entries": list(entries)}}
+
+
+def test_map_fight_names_difficulty_and_phases_and_counts_from_the_pull() -> None:
+    report = {
+        "zone": {"name": "Abyss"},
+        "phases": [
+            {"encounterID": 1001, "phases": [{"id": 1, "name": "Stage One", "isIntermission": 0}]}
+        ],
+    }
+
+    assert map_fight(RAW_FIGHT, report) == Fight(
+        id=7,
+        encounter_id=1001,
+        name="Test Boss",
+        zone="Abyss",
+        difficulty="Mythic",
+        size=20,
+        kill=False,
+        duration=300.0,
+        boss_hp_left=41.5,
+        fight_left=39.6,
+        average_item_level=334.5,
+        phases=(Phase("Stage One", 0.0, False), Phase("Phase 2", 174.1, False)),
+    )
+
+
+def test_map_players_joins_roles_and_numbers_and_orders_by_role() -> None:
+    tables = {
+        "playerDetails": {
+            "data": {
+                "playerDetails": {
+                    "tanks": [
+                        {
+                            "id": 1,
+                            "specs": [{"spec": "Protection", "count": 1}],
+                            "maxItemLevel": 335,
+                            "potionUse": 1,
+                        }
+                    ],
+                    "healers": [
+                        {
+                            "id": 2,
+                            "specs": [{"spec": "Holy"}],
+                            "maxItemLevel": 330,
+                            "healthstoneUse": 1,
+                        }
+                    ],
+                }
+            }
+        },
+        "damageDone": table(
+            {"id": 1, "total": 30_000, "activeTime": 90_000},
+            {"id": 2, "total": 3_000, "activeTime": 10_000},
+            {"id": 3, "total": 60_000, "activeTime": 50_000},
+        ),
+        "healing": table({"id": 2, "total": 75_000, "overheal": 25_000, "activeTime": 100_000}),
+        "damageTaken": table({"id": 1, "total": 50_000}),
+    }
+    shield_wall = (Cooldown("Shield Wall", "personal", (12.0,)),)
+
+    players = map_players(ACTORS, PLAYER_IDS, tables, 100.0, {1: shield_wall})
+
+    assert players == (
+        Player(
+            "Tank", "Paladin", "Protection", "tank", 335, 300, 0, 0, 50_000, 90, 1, 0, shield_wall
+        ),
+        Player("Healer", "Priest", "Holy", "healer", 330, 30, 750, 25, 0, 100, 0, 1, ()),
+        Player("Лунарчак", "Druid", None, None, None, 600, 0, 0, 0, 50, 0, 0, ()),
+    )
+
+
+def test_cooldown_casts_keeps_listed_cooldowns_and_credits_pets_to_their_owner() -> None:
+    events = [
+        {"type": "cast", "sourceID": 1, "abilityGameID": 102, "timestamp": at(12)},
+        {"type": "cast", "sourceID": 1, "abilityGameID": 102, "timestamp": at(95)},
+        {"type": "begincast", "sourceID": 1, "abilityGameID": 102, "timestamp": at(11)},
+        {"type": "cast", "sourceID": 1, "abilityGameID": 103, "timestamp": at(13)},
+        {"type": "cast", "sourceID": 4, "abilityGameID": 105, "timestamp": at(20)},
+        {"type": "cast", "sourceID": 50, "abilityGameID": 102, "timestamp": at(30)},
+    ]
+    abilities = {**ABILITY_NAMES, 105: "Roar of Sacrifice"}
+
+    assert cooldown_casts(events, PLAYER_IDS, {4: 3}, abilities, START) == {
+        1: (Cooldown("Shield Wall", "personal", (12.0, 95.0)),),
+        3: (Cooldown("Roar of Sacrifice", "external", (20.0,)),),
+    }
+
+
+def test_map_deaths_orders_by_time_and_keeps_only_players() -> None:
+    deaths = table(
+        {
+            "id": 3,
+            "name": "Лунарчак",
+            "timestamp": at(130),
+            "killingBlow": {"name": "Big Swing"},
+            "overkill": 500,
+            "damage": {
+                "abilities": [
+                    {"name": "Fire Pool", "total": 1000},
+                    {"name": "Big Swing", "total": 5000},
+                ]
+            },
+            "healing": {"total": 800},
+            "events": [
+                {"timestamp": at(129.5), "type": "heal", "sourceID": 2, "amount": 800},
+                {
+                    "timestamp": at(130),
+                    "type": "damage",
+                    "sourceID": 50,
+                    "ability": {"name": "Big Swing"},
+                    "amount": 5000,
+                    "absorbed": 100,
+                    "overkill": 500,
+                },
+            ],
+        },
+        {"id": 1, "name": "Tank", "timestamp": at(120), "killingBlow": {"name": "Fire Pool"}},
+        {"id": 4, "name": "Wolf", "timestamp": at(110)},
+    )
+
+    assert map_deaths(deaths, PLAYER_IDS, NAMES, START) == (
+        Death("Tank", 120.0, "Fire Pool", None, (), 0, ()),
+        Death(
+            "Лунарчак",
+            130.0,
+            "Big Swing",
+            500,
+            (NamedAmount("Big Swing", 5000), NamedAmount("Fire Pool", 1000)),
+            800,
+            (Hit(130.0, "Big Swing", "Big Boss", 5000, 100, 500),),
+        ),
+    )
+
+
+def test_map_damage_taken_adds_up_enemy_damage_per_ability_and_player() -> None:
+    events = [
+        {
+            "type": "damage",
+            "sourceID": 50,
+            "targetID": 1,
+            "abilityGameID": 101,
+            "amount": 100,
+            "absorbed": 50,
+        },
+        {"type": "damage", "sourceID": 50, "targetID": 3, "abilityGameID": 101, "amount": 400},
+        {"type": "damage", "sourceID": 51, "targetID": 3, "abilityGameID": 101, "amount": 100},
+        {"type": "damage", "sourceID": 50, "targetID": 1, "abilityGameID": 100, "amount": 1000},
+        {"type": "damage", "sourceID": 3, "targetID": 1, "abilityGameID": 103, "amount": 999},
+        {"type": "damage", "sourceID": 50, "targetID": 4, "abilityGameID": 101, "amount": 999},
+        {"type": "heal", "sourceID": 2, "targetID": 1, "abilityGameID": 103, "amount": 999},
+        {"type": "damage", "targetID": 2, "abilityGameID": 104, "amount": 10},
+    ]
+
+    assert map_damage_taken(events, PLAYER_IDS, FRIENDLY, NAMES, ABILITY_NAMES) == (
+        AbilityDamage("Big Swing", "Big Boss", 1000, 1, (PlayerDamage("Tank", 1000, 1),)),
+        AbilityDamage(
+            "Fire Pool",
+            "Big Boss",
+            650,
+            3,
+            (PlayerDamage("Лунарчак", 500, 2), PlayerDamage("Tank", 150, 1)),
+        ),
+        AbilityDamage("Doom", "Environment", 10, 1, (PlayerDamage("Healer", 10, 1),)),
+    )
+
+
+def test_map_enemy_casts_groups_cast_times_by_enemy_and_ability() -> None:
+    events = [
+        {"type": "begincast", "sourceID": 50, "abilityGameID": 100, "timestamp": at(4)},
+        {"type": "cast", "sourceID": 50, "abilityGameID": 100, "timestamp": at(5)},
+        {"type": "cast", "sourceID": 51, "abilityGameID": 103, "timestamp": at(6)},
+        {"type": "cast", "sourceID": 50, "abilityGameID": 100, "timestamp": at(75)},
+    ]
+
+    assert map_enemy_casts(events, FRIENDLY, NAMES, ABILITY_NAMES, START) == (
+        EnemyCasts("Big Boss", "Big Swing", (5.0, 75.0)),
+        EnemyCasts("Add", "Fireball", (6.0,)),
+    )
+
+
+def test_map_debuffs_keeps_enemy_debuffs_on_players() -> None:
+    events = [
+        {
+            "type": "applydebuff",
+            "sourceID": 50,
+            "targetID": 3,
+            "abilityGameID": 104,
+            "timestamp": at(10),
+        },
+        {
+            "type": "applydebuff",
+            "sourceID": 50,
+            "targetID": 1,
+            "abilityGameID": 104,
+            "timestamp": at(10),
+        },
+        {
+            "type": "removedebuff",
+            "sourceID": 50,
+            "targetID": 1,
+            "abilityGameID": 104,
+            "timestamp": at(15),
+        },
+        {
+            "type": "applydebuff",
+            "sourceID": 2,
+            "targetID": 1,
+            "abilityGameID": 102,
+            "timestamp": at(20),
+        },
+        {
+            "type": "applydebuff",
+            "sourceID": 50,
+            "targetID": 3,
+            "abilityGameID": 104,
+            "timestamp": at(40),
+        },
+    ]
+
+    assert map_debuffs(events, PLAYER_IDS, FRIENDLY, NAMES, ABILITY_NAMES, START) == (
+        Debuff("Doom", (PlayerTimes("Лунарчак", (10.0, 40.0)), PlayerTimes("Tank", (10.0,)))),
+    )
+
+
+def test_map_interrupts_and_dispels_read_the_nested_spell_entries() -> None:
+    interrupts = table(
+        {
+            "entries": [
+                {
+                    "name": "Anguished Cry",
+                    "spellsBegun": 15,
+                    "spellsInterrupted": 10,
+                    "spellsCompleted": 5,
+                    "details": [{"name": "Tank", "total": 2}],
+                }
+            ]
+        }
+    )
+    dispels = table(
+        {
+            "entries": [
+                {
+                    "name": "Poisonous Bite",
+                    "spellsBegun": 15,
+                    "spellsInterrupted": 8,
+                    "details": [{"name": "Healer", "total": 4}],
+                }
+            ]
+        }
+    )
+
+    assert map_interrupts(interrupts) == (
+        Interrupt("Anguished Cry", 15, 10, 5, (NamedAmount("Tank", 2),)),
+    )
+    assert map_dispels(dispels) == (Dispel("Poisonous Bite", 15, 8, (NamedAmount("Healer", 4),)),)
+
+
+def test_map_damage_to_enemies_adds_up_enemies_with_the_same_name() -> None:
+    enemies = table(
+        {"name": "Spawn", "total": 100},
+        {"name": "Boss", "total": 500},
+        {"name": "Spawn", "total": 300},
+        {"name": "Idle", "total": 0},
+    )
+
+    assert map_damage_to_enemies(enemies) == (NamedAmount("Boss", 500), NamedAmount("Spawn", 400))
+
+
+def test_map_fight_data_puts_the_parts_together() -> None:
+    report = {
+        "zone": None,
+        "phases": None,
+        "fights": [RAW_FIGHT],
+        "masterData": {"actors": ACTORS, "abilities": ABILITIES},
+    }
+    empty = table()
+    tables = {
+        "playerDetails": {"data": {"playerDetails": {}}},
+        **dict.fromkeys(
+            ["deaths", "damageDone", "healing", "damageTaken", "enemyDamageTaken"], empty
+        ),
+        "interrupts": empty,
+        "dispels": empty,
+    }
+
+    data = map_fight_data(
+        "abc", report, RAW_FIGHT, tables, enemy_casts=[], debuffs=[], casts=[], damage_taken=[]
+    )
+
+    assert data.report_code == "abc"
+    assert data.fight.name == "Test Boss"
+    assert [player.name for player in data.players] == ["Tank", "Healer", "Лунарчак"]
+    assert (data.deaths, data.damage_taken, data.interrupts) == ((), (), ())
+
+
+def test_each_cooldown_has_one_kind() -> None:
+    kinds = (RAID, EXTERNAL, PERSONAL, UTILITY)
+
+    assert sum(map(len, kinds)) == len(COOLDOWN_KINDS)
