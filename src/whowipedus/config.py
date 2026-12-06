@@ -60,10 +60,14 @@ def discord_settings(env: Mapping[str, str]) -> DiscordSettings | None:
     token = env.get("DISCORD_TOKEN")
     if not token:
         return None
+    return DiscordSettings(
+        token=token,
+        channel_id=discord_id(env, "DISCORD_CHANNEL_ID", "the channel where /check works"),
+    )
+
+
+def discord_id(env: Mapping[str, str], name: str, what: str) -> int:
     try:
-        channel_id = int(env.get("DISCORD_CHANNEL_ID", ""))
+        return int(env.get(name, ""))
     except ValueError:
-        raise SystemExit(
-            "DISCORD_CHANNEL_ID must be the numeric ID of the channel where /check works."
-        ) from None
-    return DiscordSettings(token=token, channel_id=channel_id)
+        raise SystemExit(f"{name} must be the numeric ID of {what}.") from None

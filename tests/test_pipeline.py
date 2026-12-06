@@ -1,5 +1,6 @@
 import pytest
 
+from whowipedus.constants import DEFAULT_ANALYZER
 from whowipedus.core.pipeline import run_analysis
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 from whowipedus.schemas.commands import AnalyzeRequest
@@ -42,7 +43,7 @@ async def test_sends_question_and_fight_data_to_the_default_analyzer() -> None:
     request = AnalyzeRequest(fight_url=URL, question="Why did Tankadin die?")
 
     result = await run_analysis(
-        request, fetch_fight=fake_fetch, analyzers={AnalyzerName.CLAUDE: echo_analyze}
+        request, fetch_fight=fake_fetch, analyzers={DEFAULT_ANALYZER: echo_analyze}
     )
 
     assert result.text.startswith("Why did Tankadin die?")

@@ -30,11 +30,11 @@ channels/discord.run            `/check url:<link>` in the configured channel ->
     core.fight_url              link -> ReportRef (code, fight id)
     FetchFight port             = warcraftlogs.fetch.fetch_fight            -> FightData
     core.prompts.build_prompt   constants' prompt + FightData as JSON       -> Prompt
-    Analyze port                = analyzers/claude.analyze                  -> AnalysisResult
+    Analyze port                = analyzers/claude_terminal.analyze         -> AnalysisResult
   channel posts AnalysisResult.text (markdown), split to fit the platform's message limit
 ```
 
-`AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (Claude). The prompt text lives in `constants.py`.
+`AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (`claude_terminal`). The prompt text lives in `constants.py`.
 
 The wiring happens only in the two composition roots: `src/whowipedus/__main__.py` (the bot) and `src/whowipedus/warcraftlogs/__main__.py` (`wcl-fetch`). Ports are defined in `schemas/ports.py`.
 
@@ -72,7 +72,7 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 
 - An adapter is a module of async functions. Each one's dependencies are keyword-only parameters, which the composition root binds with `functools.partial` so the function matches its port. Use no DI framework, and put no registries in adapter packages.
 - Signatures:
-  - analyzer: `def create_client(api_key: str) -> <SDK client>` and `async def analyze(prompt: Prompt, *, client: <SDK client>) -> AnalysisResult` (see `analyzers/claude.py`; the unimplemented stubs still take `api_key`)
+  - analyzer: `async def analyze(prompt: Prompt, *, <dependencies>) -> AnalysisResult`. Dependencies are whatever the composition root creates once: an SDK client, an API key, or for `claude_terminal` the path of the `claude` command. The unimplemented stubs take `api_key`.
   - channel: `async def run(handle: HandleRequest, *, token: str, ...) -> None`, plus keyword-only platform settings such as Discord's `channel_id`
   - Warcraft Logs: `async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) -> FightData`
 - Map external data (GraphQL JSON, SDK responses) to schemas with pure functions inside the adapter. Raw dicts and SDK objects never leave it.
@@ -84,7 +84,7 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 
 ### Errors
 
-- Raise `RequestRejected` (`schemas/errors.py`) when a request can't be served for a reason the user can act on: a bad link, an unknown or private report, a missing fight, an unconfigured analyzer, a refusal. Its message is shown to the user as is, so write it for them.
+- Raise `RequestRejected` (`schemas/errors.py`) when a request can't be served for a reason the user can act on: a bad link, an unknown or private report, a missing fight, an unconfigured analyzer. Its message is shown to the user as is, so write it for them.
 - Channels reply with a `RequestRejected` message. Any other exception they log, replying with a generic error that leaks no detail.
 - Core rejects bad input before any IO.
 
@@ -103,10 +103,10 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 
 Analyzer:
 1. Add a member to `AnalyzerName` in `schemas/analysis.py`.
-2. Create `analyzers/<name>.py` with `create_client` and `analyze`.
+2. Create `analyzers/<name>.py` with `analyze`.
 3. Run `uv add --optional <name> <sdk>`, then add the extra to `all`.
 4. Add a `Settings` field, read its env var in `load_settings`, and list it in `.env.example`.
-5. Add a lazy-import branch to `build_analyzers` in `__main__.py` that binds `client=create_client(key)`.
+5. Add a lazy-import branch to `build_analyzers` in `__main__.py` that binds the analyzer's dependencies with `functools.partial`.
 
 Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its settings (a sub-record such as `DiscordSettings` when there is more than a token). In `__main__.py`, add a branch to the `TaskGroup` in `serve` and to the "no channel configured" check in `main`.
 
@@ -124,4 +124,8 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
 
 ## Current state
 
-Implemented: schemas, core, config, the Discord channel, the Claude analyzer and the Warcraft Logs fetcher. Claude is the default analyzer and handles every request. The Telegram channel and the Gemini and OpenAI analyzers are stubs that raise `NotImplementedError`. The Warcraft Logs queries and death-event field names (`friendlyPlayers`, `killingAbilityGameID`) are not yet checked against a live response: run `wcl-fetch` on a real report to confirm them.
+Implemented: schemas, core, config, the Discord channel, the `claude_terminal` analyzer and the Warcraft Logs fetcher. The Telegram channel and the `claude` (Anthropic API), Gemini and OpenAI analyzers are stubs that raise `NotImplementedError`.
+
+`claude_terminal` is the default analyzer and handles every request. It runs the Claude Code CLI (`claude -p`) on the login of whoever runs the bot. That login is for its owner's own use: the owner limits who can run `/check` with Discord's channel and command permissions, not with bot settings. When other people need to run `/check`, implement the `claude` analyzer on API access from the organization (a key or a Claude Console sign-in) and make it the default instead.
+
+`claude_terminal` runs `claude` with no tools (`--tools ""`), in an empty temporary directory, and without `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` in its environment. Keep all three: fight data is outside text, and the CLI must use the login. The Warcraft Logs queries and death-event field names (`friendlyPlayers`, `killingAbilityGameID`) are not yet checked against a live response: run `wcl-fetch` on a real report to confirm them.
