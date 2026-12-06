@@ -11,7 +11,9 @@ from functools import partial
 import httpx
 
 from whowipedus.config import Settings, load_settings
+from whowipedus.constants import DEFAULT_ANALYZER
 from whowipedus.core.pipeline import run_analysis
+from whowipedus.logging_config import configure_logging
 from whowipedus.schemas.analysis import AnalyzerName
 from whowipedus.schemas.ports import Analyze, HandleRequest
 from whowipedus.warcraftlogs.client import fetch_token
@@ -23,7 +25,8 @@ def build_analyzers(settings: Settings) -> dict[AnalyzerName, Analyze]:
     if settings.anthropic_api_key:
         from whowipedus.analyzers import claude
 
-        analyzers[AnalyzerName.CLAUDE] = partial(claude.analyze, api_key=settings.anthropic_api_key)
+        claude_client = claude.create_client(settings.anthropic_api_key)
+        analyzers[AnalyzerName.CLAUDE] = partial(claude.analyze, client=claude_client)
     if settings.gemini_api_key:
         from whowipedus.analyzers import gemini
 
@@ -46,10 +49,16 @@ async def serve(settings: Settings, analyzers: dict[AnalyzerName, Analyze]) -> N
             analyzers=analyzers,
         )
         async with asyncio.TaskGroup() as tasks:
-            if settings.discord_token:
+            if settings.discord:
                 from whowipedus.channels import discord
 
-                tasks.create_task(discord.run(handle, token=settings.discord_token))
+                tasks.create_task(
+                    discord.run(
+                        handle,
+                        token=settings.discord.token,
+                        channel_id=settings.discord.channel_id,
+                    )
+                )
             if settings.telegram_token:
                 from whowipedus.channels import telegram
 
@@ -58,12 +67,15 @@ async def serve(settings: Settings, analyzers: dict[AnalyzerName, Analyze]) -> N
 
 def main() -> None:
     settings = load_settings()
-    if not (settings.discord_token or settings.telegram_token):
-        raise SystemExit("No channel configured: set DISCORD_TOKEN and/or TELEGRAM_TOKEN.")
-    analyzers = build_analyzers(settings)
-    if not analyzers:
+    configure_logging(settings.log_file, settings.log_level)
+    if not (settings.discord or settings.telegram_token):
         raise SystemExit(
-            "No analyzer configured: set ANTHROPIC_API_KEY, GEMINI_API_KEY and/or OPENAI_API_KEY."
+            "No channel configured: set DISCORD_TOKEN and DISCORD_CHANNEL_ID, or TELEGRAM_TOKEN."
+        )
+    analyzers = build_analyzers(settings)
+    if DEFAULT_ANALYZER not in analyzers:
+        raise SystemExit(
+            f"The default analyzer '{DEFAULT_ANALYZER}' has no API key: see .env.example."
         )
     asyncio.run(serve(settings, analyzers))
 

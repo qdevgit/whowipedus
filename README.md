@@ -10,8 +10,9 @@ Hexagonal, functional and data-oriented. Classes are used only as frozen datacla
 src/whowipedus/
 ├── __main__.py      bot entry point and composition root: wires adapters to ports, runs channels
 ├── config.py        Settings from environment variables
-├── schemas/         shared frozen dataclasses, and ports (callable types) in ports.py
-├── core/            pure use-case logic: request → fetch fight → build prompt → analyze
+├── constants.py     default analyzer and the fight-analysis prompt
+├── schemas/         shared frozen dataclasses, ports (callable types) and RequestRejected
+├── core/            pure use-case logic: parse link → fetch fight → build prompt → analyze
 ├── channels/        driving adapters, one module per chat platform: discord, telegram
 ├── analyzers/       driven adapters, one module per AI provider: claude, gemini, openai
 └── warcraftlogs/    Warcraft Logs v2 GraphQL fetcher; also runs on its own as `wcl-fetch`
@@ -28,7 +29,15 @@ tests/
 - Third-party SDK objects such as `discord.Client` are used, never subclassed.
 - Each platform SDK and provider SDK is an optional extra. Install only the extras you use.
 
+## Usage
+
+In the Discord channel set by `DISCORD_CHANNEL_ID`, run `/check url:<link to a fight on warcraftlogs.com>`. The bot fetches the fight and replies with Claude's analysis. A link without `fight=` means the last fight in the report.
+
 ## Setup
+
+Invite the Discord bot to your server with the `bot` and `applications.commands` scopes. The bot registers `/check` on that server when it starts. Claude is the default analyzer, so `ANTHROPIC_API_KEY` is required.
+
+Logs go to the console and to `whowipedus.log` in the directory you start from (rotated at 10 MiB, 5 backups kept). Set `LOG_FILE` and `LOG_LEVEL` to change that.
 
 ```sh
 uv sync --all-extras          # or e.g. --extra discord --extra claude

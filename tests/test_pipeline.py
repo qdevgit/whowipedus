@@ -3,7 +3,10 @@ import pytest
 from whowipedus.core.pipeline import run_analysis
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 from whowipedus.schemas.commands import AnalyzeRequest
+from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.logs import Actor, Death, Fight, FightData, ReportRef
+
+URL = "https://www.warcraftlogs.com/reports/abc123?fight=7"
 
 FIGHT_DATA = FightData(
     report_code="abc123",
@@ -27,16 +30,16 @@ async def fake_fetch(ref: ReportRef) -> FightData:
     return FIGHT_DATA
 
 
+async def must_not_fetch(ref: ReportRef) -> FightData:
+    raise AssertionError("fetched")
+
+
 async def echo_analyze(prompt: Prompt) -> AnalysisResult:
     return AnalysisResult(analyzer=AnalyzerName.CLAUDE, model="none", text=prompt.user)
 
 
-async def test_sends_question_and_fight_data_to_chosen_analyzer() -> None:
-    request = AnalyzeRequest(
-        report=ReportRef("abc123", 7),
-        analyzer=AnalyzerName.CLAUDE,
-        question="Why did Tankadin die?",
-    )
+async def test_sends_question_and_fight_data_to_the_default_analyzer() -> None:
+    request = AnalyzeRequest(fight_url=URL, question="Why did Tankadin die?")
 
     result = await run_analysis(
         request, fetch_fight=fake_fetch, analyzers={AnalyzerName.CLAUDE: echo_analyze}
@@ -47,12 +50,18 @@ async def test_sends_question_and_fight_data_to_chosen_analyzer() -> None:
 
 
 async def test_rejects_unconfigured_analyzer_before_fetching() -> None:
-    async def must_not_fetch(ref: ReportRef) -> FightData:
-        raise AssertionError("fetched")
+    request = AnalyzeRequest(fight_url=URL, analyzer=AnalyzerName.OPENAI)
 
-    request = AnalyzeRequest(report=ReportRef("abc123"), analyzer=AnalyzerName.OPENAI)
+    with pytest.raises(RequestRejected, match="'openai' is not configured; configured: claude"):
+        await run_analysis(
+            request, fetch_fight=must_not_fetch, analyzers={AnalyzerName.CLAUDE: echo_analyze}
+        )
 
-    with pytest.raises(ValueError, match="'openai' is not configured; configured: claude"):
+
+async def test_rejects_bad_link_before_fetching() -> None:
+    request = AnalyzeRequest(fight_url="https://example.com/reports/abc123")
+
+    with pytest.raises(RequestRejected):
         await run_analysis(
             request, fetch_fight=must_not_fetch, analyzers={AnalyzerName.CLAUDE: echo_analyze}
         )
