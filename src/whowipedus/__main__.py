@@ -21,12 +21,22 @@ from whowipedus.warcraftlogs.fetch import fetch_fight
 
 
 def build_analyzers(settings: Settings) -> dict[AnalyzerName, Analyze]:
-    analyzers: dict[AnalyzerName, Analyze] = {}
+    """claude_terminal, the default analyzer, is always on; the others need their API key."""
+    from whowipedus.analyzers import claude_terminal
+
+    executable = claude_terminal.find_executable()
+    if executable is None:
+        raise SystemExit(
+            "The claude_terminal analyzer needs Claude Code: install it, then run `claude` "
+            "once to log in."
+        )
+    analyzers: dict[AnalyzerName, Analyze] = {
+        AnalyzerName.CLAUDE_TERMINAL: partial(claude_terminal.analyze, executable=executable)
+    }
     if settings.anthropic_api_key:
         from whowipedus.analyzers import claude
 
-        claude_client = claude.create_client(settings.anthropic_api_key)
-        analyzers[AnalyzerName.CLAUDE] = partial(claude.analyze, client=claude_client)
+        analyzers[AnalyzerName.CLAUDE] = partial(claude.analyze, api_key=settings.anthropic_api_key)
     if settings.gemini_api_key:
         from whowipedus.analyzers import gemini
 
@@ -75,7 +85,7 @@ def main() -> None:
     analyzers = build_analyzers(settings)
     if DEFAULT_ANALYZER not in analyzers:
         raise SystemExit(
-            f"The default analyzer '{DEFAULT_ANALYZER}' has no API key: see .env.example."
+            f"The default analyzer '{DEFAULT_ANALYZER}' is not configured: see .env.example."
         )
     asyncio.run(serve(settings, analyzers))
 

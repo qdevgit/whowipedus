@@ -8,6 +8,7 @@ class AnalyzerName(StrEnum):
     """AI analyzers the bot knows. The value is what users type and what logs show."""
 
     CLAUDE = "claude"
+    CLAUDE_TERMINAL = "claude_terminal"
     GEMINI = "gemini"
     OPENAI = "openai"
 

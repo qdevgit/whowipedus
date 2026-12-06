@@ -31,11 +31,16 @@ tests/
 
 ## Usage
 
-In the Discord channel set by `DISCORD_CHANNEL_ID`, run `/check url:<link to a fight on warcraftlogs.com>`. The bot fetches the fight and replies with Claude's analysis. A link without `fight=` means the last fight in the report.
+In the Discord channel set by `DISCORD_CHANNEL_ID`, run `/check url:<link to a fight on warcraftlogs.com>`. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. A link without `fight=` means the last fight in the report.
 
 ## Setup
 
-Invite the Discord bot to your server with the `bot` and `applications.commands` scopes. The bot registers `/check` on that server when it starts. Claude is the default analyzer, so `ANTHROPIC_API_KEY` is required.
+Invite the Discord bot to your server with the `bot` and `applications.commands` scopes. The bot registers `/check` on that server when it starts. The default analyzer, `claude_terminal`, runs the Claude Code CLI on the machine that runs the bot, on that person's own Claude Code login:
+
+1. Install Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`) and run `claude` once to log in.
+2. A Claude Code login is for its owner's own use, so keep `/check` to yourself in Discord: limit who can use the channel, or under Server Settings → Integrations → the bot → `/check`, allow only yourself.
+
+For other people to run `/check`, the project needs API access from your organization and the `claude` analyzer, which is not implemented yet.
 
 Logs go to the console and to `whowipedus.log` in the directory you start from (rotated at 10 MiB, 5 backups kept). Set `LOG_FILE` and `LOG_LEVEL` to change that.
 

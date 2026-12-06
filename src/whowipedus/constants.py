@@ -6,7 +6,7 @@ to one adapter (API URLs, model ids, message limits) stay in that adapter's modu
 
 from whowipedus.schemas.analysis import AnalyzerName
 
-DEFAULT_ANALYZER = AnalyzerName.CLAUDE
+DEFAULT_ANALYZER = AnalyzerName.CLAUDE_TERMINAL
 
 SYSTEM_PROMPT = """\
 You are a World of Warcraft raid analyst. You get data about one fight from a Warcraft Logs \
