@@ -8,46 +8,110 @@ Hexagonal, functional and data-oriented. Classes are used only as frozen datacla
 
 ```
 src/whowipedus/
-├── __main__.py      bot entry point and composition root: wires adapters to ports, runs channels
+├── __main__.py      entry point: the `bot` and `check` commands
 ├── config.py        Settings from environment variables
 ├── constants.py     default analyzer and the fight-analysis prompt
 ├── schemas/         shared frozen dataclasses, ports (callable types) and RequestRejected
 ├── core/            pure use-case logic: parse link → fetch fight → build prompt → analyze
 ├── channels/        driving adapters, one module per chat platform: discord, telegram
-├── analyzers/       driven adapters, one module per AI provider: claude, gemini, openai
+├── analyzers/       driven adapters, one module per AI provider: claude_terminal, claude, gemini, openai
 └── warcraftlogs/    Warcraft Logs v2 GraphQL fetcher; also runs on its own as `wcl-fetch`
 tests/
 ```
+
+The bot runs in three steps, one per package, each in that package's `wiring.py`: `warcraftlogs` fetches the fight, `analyzers` analyzes it, `channels` talks to Discord or Telegram.
 
 ### Rules
 
 - `schemas` imports nothing else from the project.
 - `core` imports only `schemas`. It does IO only through ports passed in as arguments.
-- `channels`, `analyzers` and `warcraftlogs` import only `schemas`: never `core`, never each other.
-- Only `__main__` modules (composition roots) import across layers. They bind each adapter's dependencies (HTTP client, API key, token) with `functools.partial` so it fits its port.
+- The adapters in `channels`, `analyzers` and `warcraftlogs` import only `schemas`: never `core`, never each other.
+- Only the composition root imports across layers: the `__main__` modules, plus each package's `wiring.py`, which may import `config` and its own package's adapters. They bind each adapter's dependencies (HTTP client, API key, token) with `functools.partial` so it fits its port.
 - A port is a `type` alias for a callable, in `schemas/ports.py`. It is not an interface class.
 - Third-party SDK objects such as `discord.Client` are used, never subclassed.
 - Each platform SDK and provider SDK is an optional extra. Install only the extras you use.
 
 ## Usage
 
-In the Discord channel set by `DISCORD_CHANNEL_ID`, run `/check url:<link to a fight on warcraftlogs.com>`. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. A link without `fight=` means the last fight in the report.
+In the Discord channel set by `DISCORD_CHANNEL_ID`, type `/check`, a space and a link to a fight on warcraftlogs.com, then press Enter:
+
+```
+/check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19
+```
+
+You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. A link without `fight=` means the last fight in the report.
+
+To check fetching and analysis without Discord, run one fight from the terminal. It prints the same analysis the bot would post:
+
+```sh
+uv run --env-file .env whowipedus check "https://www.warcraftlogs.com/reports/<code>?fight=<N>"
+uv run --env-file .env whowipedus check "<link>" --question "Why did the tanks die?"
+```
 
 ## Setup
 
-Invite the Discord bot to your server with the `bot` and `applications.commands` scopes. The bot registers `/check` on that server when it starts. The default analyzer, `claude_terminal`, runs the Claude Code CLI on the machine that runs the bot, on that person's own Claude Code login:
+```sh
+uv sync --all-extras          # or only what you use, e.g. --extra discord
+cp .env.example .env          # then fill it in, as below
+```
 
-1. Install Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`) and run `claude` once to log in.
-2. A Claude Code login is for its owner's own use, so keep `/check` to yourself in Discord: limit who can use the channel, or under Server Settings → Integrations → the bot → `/check`, allow only yourself.
+### Warcraft Logs
 
-For other people to run `/check`, the project needs API access from your organization and the `claude` analyzer, which is not implemented yet.
+Create an API client at https://www.warcraftlogs.com/api/clients/ and put its ID and secret in `.env` as `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`.
+
+### Claude Code
+
+The default analyzer, `claude_terminal`, runs the Claude Code CLI on the machine that runs the bot, on that person's own Claude Code login. Install Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`) and run `claude` once to log in.
+
+A Claude Code login is for its owner's own use, so only you should run `/check`: step 7 below sets that up. For other people to run `/check`, the project needs API access from your organization and the `claude` analyzer, which is not implemented yet.
+
+### Discord bot
+
+The bot only uses a slash command, so it needs no privileged intents and only two permissions. To add it to a server, you need the **Manage Server** permission there.
+
+1. **Create the application.** Open the [Discord Developer Portal](https://discord.com/developers/applications) and create a new application. Its name is the bot's name in Discord, for example `whowipedus`. On **General Information**, copy the **Application ID** for step 4.
+2. **Get the token.** Open **Bot**, click **Reset Token** and put the token in `.env` as `DISCORD_TOKEN`. Discord shows it only once. If you lose it, reset it again, and the old token stops working. Anyone with the token controls the bot, so never commit or share it (`.env` is git-ignored).
+3. **Set the bot's options.**
+   - On **Bot**, leave the three **Privileged Gateway Intents** off. The bot doesn't use them.
+   - On **Bot**, turn **Public Bot** off, so that only you can add the bot to a server. If the portal won't save that, set **Installation → Install Link** to **None**, save, and try again.
+   - On **Installation**, under **Installation Contexts**, keep **Guild Install** and untick **User Install**. The bot only works in a server channel.
+4. **Add the bot to your server.** Open this link in a browser where you're logged in to Discord, with your Application ID in place of `<APPLICATION_ID>`:
+
+   ```
+   https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=3072
+   ```
+
+   Choose your server and authorize. The `bot` and `applications.commands` scopes let the bot join the server and register `/check`. `permissions=3072` gives it **View Channels** and **Send Messages**. The bot appears in the member list, offline until you start it.
+5. **Choose the channel.** Pick or create the text channel where `/check` will work, for example `#wipes`.
+   - If the channel is private, add the bot to it: **Edit Channel → Permissions**, add the bot, and allow **View Channel** and **Send Messages**.
+   - Copy the channel's ID: turn on **User Settings → Advanced → Developer Mode**, then right-click the channel and choose **Copy Channel ID**. Put it in `.env` as `DISCORD_CHANNEL_ID`.
+6. **Start the bot** with `uv run --env-file .env whowipedus`. The bot goes online and registers `/check` on the channel's server. The command is available right away; if you don't see it, restart the Discord app.
+7. **Allow only yourself to run `/check`.** In Discord, open **Server Settings → Integrations** and click **Manage** next to the bot. Deny `@everyone` and allow yourself. You can also deny **All Channels** and allow only the `/check` channel. Members with the **Administrator** permission can run every command whatever this page says, so keep them in mind too.
+8. **Try it.** In the channel, type `/check`, a space and a fight link, for example `/check https://www.warcraftlogs.com/reports/<code>?fight=<N>`, then press Enter.
+   - The bot shows that it is thinking, and posts the analysis after about a minute.
+   - A long analysis comes as several messages, because Discord allows 2000 characters per message.
+   - `/check` in any other channel gets a private reply that points to the right one.
+
+#### If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `No channel configured` at start | `DISCORD_TOKEN` is empty in `.env` (step 2). |
+| `Improper token has been passed` at start | The token is wrong or was reset: reset it on **Bot** and copy it again. |
+| `DISCORD_CHANNEL_ID must be the numeric ID of the channel where /check works.` | Copy the ID again with Developer Mode (step 5). It's a long number, not the channel's name. |
+| `DISCORD_CHANNEL_ID must be a channel on a server, not a DM.` | Use the ID of a channel on your server. |
+| `Missing Access` or `Unknown Channel` at start | The bot isn't in the server, or can't see the channel. Redo step 4, check the channel ID, and for a private channel add the bot to it (step 5). |
+| `/check` doesn't appear | Check that the bot started without errors and that the link in step 4 had `applications.commands` (open it again if not). Check that **Integrations** allows you (step 7). Then restart the Discord app. |
+| "The application did not respond" | The bot isn't running. Check its console or `whowipedus.log`. |
+| "Something went wrong while analyzing this fight." | The analysis failed. `whowipedus.log` has the details, and `whowipedus check <link>` in a terminal shows the error directly. |
+
+### Running
 
 Logs go to the console and to `whowipedus.log` in the directory you start from (rotated at 10 MiB, 5 backups kept). Set `LOG_FILE` and `LOG_LEVEL` to change that.
 
 ```sh
-uv sync --all-extras          # or e.g. --extra discord --extra claude
-cp .env.example .env          # then fill it in
-uv run --env-file .env whowipedus
+uv run --env-file .env whowipedus                 # the bot
+uv run --env-file .env whowipedus check <link>    # one fight, printed in the terminal
 uv run --env-file .env wcl-fetch <report-code> [--fight N]
 ```
 

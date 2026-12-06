@@ -13,6 +13,7 @@ uv run pytest tests/test_pipeline.py::test_rejects_unconfigured_analyzer_before_
 uv run ruff format . && uv run ruff check --fix .
 uv run mypy                                 # strict, covers src/ and tests/
 uv run --env-file .env whowipedus           # run the bot (copy .env.example to .env first)
+uv run --env-file .env whowipedus check <link> [--question Q]   # fetch + analyze one fight, print it
 uv run --env-file .env wcl-fetch <report-code> [--fight N]   # print a fight as analyzers see it
 ```
 
@@ -36,7 +37,17 @@ channels/discord.run            `/check url:<link>` in the configured channel ->
 
 `AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (`claude_terminal`). The prompt text lives in `constants.py`.
 
-The wiring happens only in the two composition roots: `src/whowipedus/__main__.py` (the bot) and `src/whowipedus/warcraftlogs/__main__.py` (`wcl-fetch`). Ports are defined in `schemas/ports.py`.
+Ports are defined in `schemas/ports.py`. The wiring happens only in the composition root, which is made of:
+- the two entry points: `src/whowipedus/__main__.py` (the bot) and `src/whowipedus/warcraftlogs/__main__.py` (`wcl-fetch`);
+- one `wiring.py` per adapter package, which builds that package's ports from `Settings`.
+
+The bot wires a request in three separate steps, so each can run without the next:
+
+1. data fetching: `warcraftlogs/wiring.py` (`http_client`, `fight_fetcher`) gives a `FetchFight` bound to the HTTP client and a WCL token. `wcl-fetch` uses it too;
+2. analysis: `analyzers/wiring.py` (`build_analyzers`) gives the configured analyzers, and `analysis_handler` in `__main__.py` binds both into `HandleRequest`;
+3. channel communication: `channels/wiring.py` (`run_channels`) serves that handler on every configured channel.
+
+`__main__.py` holds only the commands. `whowipedus` (or `whowipedus bot`) runs all three steps. `whowipedus check <link>` runs steps 1 and 2 for one fight and prints the analysis, with no chat channel: use it to verify fetching and analysis end to end.
 
 ## Architecture rules (mandatory)
 
@@ -49,10 +60,11 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 | `logging_config.py` | nothing | none |
 | `constants.py` | `schemas` | none |
 | `core/` | `schemas`, `constants` | none, and no IO |
-| `channels/*`, `analyzers/*`, `warcraftlogs/*` | `schemas` | its own SDK (`httpx` for warcraftlogs) |
+| `channels/*`, `analyzers/*`, `warcraftlogs/*` (adapters) | `schemas` | its own SDK (`httpx` for warcraftlogs) |
+| `channels/wiring.py`, `analyzers/wiring.py`, `warcraftlogs/wiring.py` | `schemas`, `config`, its own package's adapters | what those adapters use |
 | `__main__.py`, `warcraftlogs/__main__.py` | anything | anything |
 
-- Adapters never import `core`, `config`, `constants` or another adapter. A constant that only one adapter uses (API URL, model id, message limit) lives in that adapter's module.
+- Adapters never import `core`, `config`, `constants`, a `wiring` module or another adapter. A `wiring.py` is composition code, not an adapter: it imports only its own package's adapters, and never `core` or `constants` (checks that need `constants`, such as the default analyzer's, stay in `__main__.py`). A constant that only one adapter uses (API URL, model id, message limit) lives in that adapter's module.
 - When code needs something the table forbids, add a schema field or a port. Never add the import.
 - No tool enforces this. Check the imports of every file you touch.
 
@@ -70,7 +82,7 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 
 ### Adapters
 
-- An adapter is a module of async functions. Each one's dependencies are keyword-only parameters, which the composition root binds with `functools.partial` so the function matches its port. Use no DI framework, and put no registries in adapter packages.
+- An adapter is a module of async functions. Each one's dependencies are keyword-only parameters, which the package's `wiring.py` binds with `functools.partial` so the function matches its port. Use no DI framework and no registries: a wiring module binds its adapters with plain `if settings.<key>:` branches.
 - Signatures:
   - analyzer: `async def analyze(prompt: Prompt, *, <dependencies>) -> AnalysisResult`. Dependencies are whatever the composition root creates once: an SDK client, an API key, or for `claude_terminal` the path of the `claude` command. The unimplemented stubs take `api_key`.
   - channel: `async def run(handle: HandleRequest, *, token: str, ...) -> None`, plus keyword-only platform settings such as Discord's `channel_id`
@@ -78,8 +90,8 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 - Map external data (GraphQL JSON, SDK responses) to schemas with pure functions inside the adapter. Raw dicts and SDK objects never leave it.
 - Platform and provider SDKs are optional extras:
   - import an SDK only inside its adapter module;
-  - the composition root imports each such adapter lazily, inside `if settings.<key>:`;
-  - never import a channel or analyzer at the top of `__main__.py`.
+  - the package's `wiring.py` imports each such adapter lazily, inside `if settings.<key>:`;
+  - never import an SDK-backed channel or analyzer at the top of a `wiring.py` or a `__main__.py`.
 - Some adapter modules share a name with their SDK (`channels/discord.py`, `channels/telegram.py`, `analyzers/openai.py`). Absolute imports keep them apart, since `import discord` resolves to the SDK. Never use relative imports, and never run these files as scripts.
 
 ### Errors
@@ -90,7 +102,7 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 
 ### Logging
 
-- Each composition root calls `configure_logging` (`logging_config.py`) once, right after `load_settings`. The root logger then writes to `LOG_FILE` (default `whowipedus.log` in the working directory, rotated at 10 MiB) and to stderr.
+- Each entry point (`__main__.py`, `warcraftlogs/__main__.py`) calls `configure_logging` (`logging_config.py`) once, right after `load_settings`. The root logger then writes to `LOG_FILE` (default `whowipedus.log` in the working directory, rotated at 10 MiB) and to stderr.
 - Every other module only creates `log = logging.getLogger(__name__)`. Never call `basicConfig`, add handlers or set levels anywhere else.
 
 ### Schemas
@@ -106,9 +118,9 @@ Analyzer:
 2. Create `analyzers/<name>.py` with `analyze`.
 3. Run `uv add --optional <name> <sdk>`, then add the extra to `all`.
 4. Add a `Settings` field, read its env var in `load_settings`, and list it in `.env.example`.
-5. Add a lazy-import branch to `build_analyzers` in `__main__.py` that binds the analyzer's dependencies with `functools.partial`.
+5. Add a lazy-import branch to `build_analyzers` in `analyzers/wiring.py` that binds the analyzer's dependencies with `functools.partial`.
 
-Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its settings (a sub-record such as `DiscordSettings` when there is more than a token). In `__main__.py`, add a branch to the `TaskGroup` in `serve` and to the "no channel configured" check in `main`.
+Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its settings (a sub-record such as `DiscordSettings` when there is more than a token). Add a lazy-import branch to the `TaskGroup` in `run_channels` (`channels/wiring.py`), and add the channel to the "no channel configured" check in `main` (`__main__.py`).
 
 ## Warcraft Logs
 
@@ -128,4 +140,4 @@ Implemented: schemas, core, config, the Discord channel, the `claude_terminal` a
 
 `claude_terminal` is the default analyzer and handles every request. It runs the Claude Code CLI (`claude -p`) on the login of whoever runs the bot. That login is for its owner's own use: the owner limits who can run `/check` with Discord's channel and command permissions, not with bot settings. When other people need to run `/check`, implement the `claude` analyzer on API access from the organization (a key or a Claude Console sign-in) and make it the default instead.
 
-`claude_terminal` runs `claude` with no tools (`--tools ""`), in an empty temporary directory, and without `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` in its environment. Keep all three: fight data is outside text, and the CLI must use the login. The Warcraft Logs queries and death-event field names (`friendlyPlayers`, `killingAbilityGameID`) are not yet checked against a live response: run `wcl-fetch` on a real report to confirm them.
+`claude_terminal` runs `claude` with no tools (`--tools ""`), in an empty temporary directory, and without `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` in its environment. Keep all three: fight data is outside text, and the CLI must use the login.

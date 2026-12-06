@@ -2,5 +2,6 @@
 
 A channel parses user commands into AnalyzeRequest, calls the HandleRequest port and formats
 the AnalysisResult for its platform. It imports only whowipedus.schemas and its platform SDK,
-which is an optional extra: the composition root imports a channel only when it is configured.
+which is an optional extra. `wiring.run_channels` (composition code, not an adapter) imports
+and runs a channel only when it is configured.
 """
