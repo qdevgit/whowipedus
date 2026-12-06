@@ -9,6 +9,7 @@ from dataclasses import asdict
 import httpx
 
 from whowipedus.config import Settings, load_settings
+from whowipedus.logging_config import configure_logging
 from whowipedus.schemas.logs import FightData, ReportRef
 from whowipedus.warcraftlogs.client import fetch_token
 from whowipedus.warcraftlogs.fetch import fetch_fight
@@ -34,7 +35,9 @@ async def fetch(ref: ReportRef, settings: Settings) -> FightData:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
-    data = asyncio.run(fetch(ReportRef(args.report, args.fight), load_settings()))
+    settings = load_settings()
+    configure_logging(settings.log_file, settings.log_level)
+    data = asyncio.run(fetch(ReportRef(args.report, args.fight), settings))
     print(json.dumps(asdict(data), indent=2))
 
 

@@ -7,4 +7,5 @@ no methods, no IO.
 - logs: what the Warcraft Logs fetcher produces.
 - analysis: what goes to and comes back from an AI analyzer.
 - ports: the function signatures that connect core and adapters.
+- errors: RequestRejected, the one exception whose message channels show to users.
 """

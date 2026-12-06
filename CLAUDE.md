@@ -25,13 +25,16 @@ Add dependencies only with uv so `uv.lock` stays in sync: `uv add <pkg>` for the
 Hexagonal, functional, data-oriented. One request flows like this:
 
 ```
-channels/<platform>.run         parses a chat command into AnalyzeRequest, calls handle()
+channels/discord.run            `/check url:<link>` in the configured channel -> AnalyzeRequest
   HandleRequest port            = core.pipeline.run_analysis, with fetch_fight and analyzers bound
+    core.fight_url              link -> ReportRef (code, fight id)
     FetchFight port             = warcraftlogs.fetch.fetch_fight            -> FightData
-    core.prompts.build_prompt   FightData serialized whole as JSON           -> Prompt
-    Analyze port                = analyzers/<provider>.analyze              -> AnalysisResult
-  channel formats AnalysisResult.text (markdown) for its platform
+    core.prompts.build_prompt   constants' prompt + FightData as JSON       -> Prompt
+    Analyze port                = analyzers/claude.analyze                  -> AnalysisResult
+  channel posts AnalysisResult.text (markdown), split to fit the platform's message limit
 ```
+
+`AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (Claude). The prompt text lives in `constants.py`.
 
 The wiring happens only in the two composition roots: `src/whowipedus/__main__.py` (the bot) and `src/whowipedus/warcraftlogs/__main__.py` (`wcl-fetch`). Ports are defined in `schemas/ports.py`.
 
@@ -43,11 +46,13 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 |---|---|---|
 | `schemas/` | nothing | none |
 | `config.py` | nothing | none |
-| `core/` | `schemas` | none, and no IO |
+| `logging_config.py` | nothing | none |
+| `constants.py` | `schemas` | none |
+| `core/` | `schemas`, `constants` | none, and no IO |
 | `channels/*`, `analyzers/*`, `warcraftlogs/*` | `schemas` | its own SDK (`httpx` for warcraftlogs) |
 | `__main__.py`, `warcraftlogs/__main__.py` | anything | anything |
 
-- Adapters never import `core`, `config` or another adapter.
+- Adapters never import `core`, `config`, `constants` or another adapter. A constant that only one adapter uses (API URL, model id, message limit) lives in that adapter's module.
 - When code needs something the table forbids, add a schema field or a port. Never add the import.
 - No tool enforces this. Check the imports of every file you touch.
 
@@ -56,19 +61,19 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 - `class` is allowed only for:
   - `@dataclass(frozen=True, slots=True)` records: in `schemas/`, plus `Settings` in `config.py`;
   - `StrEnum`s;
-  - exception subclasses with an empty body (prefer raising built-in exceptions).
+  - exception subclasses with an empty body, in `schemas/errors.py` (prefer raising built-in exceptions).
 - Records carry data only: no methods, properties, `__post_init__` or classmethods. Put behaviour in module-level functions that take the record.
 - Collections inside records are `tuple[...]`. Derive new records with `dataclasses.replace`; never mutate.
 - Ports are `type` aliases of `Callable`. Never use `Protocol`, ABCs or base classes.
 - Use third-party SDK classes through their decorator and handler-function APIs. Never subclass them: no `discord.Client` subclasses, no Cogs.
-- No module-level mutable state, singletons or global clients. Long-lived resources (the `httpx.AsyncClient`, the WCL token, SDK clients) are created in a composition root and passed in as arguments.
+- No module-level mutable state, singletons or global clients (a module-level `log = logging.getLogger(__name__)` is fine). Long-lived resources (the `httpx.AsyncClient`, the WCL token, SDK clients) are created in a composition root and passed in as arguments.
 
 ### Adapters
 
 - An adapter is a module of async functions. Each one's dependencies are keyword-only parameters, which the composition root binds with `functools.partial` so the function matches its port. Use no DI framework, and put no registries in adapter packages.
 - Signatures:
-  - analyzer: `async def analyze(prompt: Prompt, *, api_key: str) -> AnalysisResult`
-  - channel: `async def run(handle: HandleRequest, *, token: str) -> None`
+  - analyzer: `def create_client(api_key: str) -> <SDK client>` and `async def analyze(prompt: Prompt, *, client: <SDK client>) -> AnalysisResult` (see `analyzers/claude.py`; the unimplemented stubs still take `api_key`)
+  - channel: `async def run(handle: HandleRequest, *, token: str, ...) -> None`, plus keyword-only platform settings such as Discord's `channel_id`
   - Warcraft Logs: `async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) -> FightData`
 - Map external data (GraphQL JSON, SDK responses) to schemas with pure functions inside the adapter. Raw dicts and SDK objects never leave it.
 - Platform and provider SDKs are optional extras:
@@ -76,6 +81,17 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
   - the composition root imports each such adapter lazily, inside `if settings.<key>:`;
   - never import a channel or analyzer at the top of `__main__.py`.
 - Some adapter modules share a name with their SDK (`channels/discord.py`, `channels/telegram.py`, `analyzers/openai.py`). Absolute imports keep them apart, since `import discord` resolves to the SDK. Never use relative imports, and never run these files as scripts.
+
+### Errors
+
+- Raise `RequestRejected` (`schemas/errors.py`) when a request can't be served for a reason the user can act on: a bad link, an unknown or private report, a missing fight, an unconfigured analyzer, a refusal. Its message is shown to the user as is, so write it for them.
+- Channels reply with a `RequestRejected` message. Any other exception they log, replying with a generic error that leaks no detail.
+- Core rejects bad input before any IO.
+
+### Logging
+
+- Each composition root calls `configure_logging` (`logging_config.py`) once, right after `load_settings`. The root logger then writes to `LOG_FILE` (default `whowipedus.log` in the working directory, rotated at 10 MiB) and to stderr.
+- Every other module only creates `log = logging.getLogger(__name__)`. Never call `basicConfig`, add handlers or set levels anywhere else.
 
 ### Schemas
 
@@ -87,12 +103,12 @@ The wiring happens only in the two composition roots: `src/whowipedus/__main__.p
 
 Analyzer:
 1. Add a member to `AnalyzerName` in `schemas/analysis.py`.
-2. Create `analyzers/<name>.py` with `analyze`.
+2. Create `analyzers/<name>.py` with `create_client` and `analyze`.
 3. Run `uv add --optional <name> <sdk>`, then add the extra to `all`.
 4. Add a `Settings` field, read its env var in `load_settings`, and list it in `.env.example`.
-5. Add a lazy-import branch to `build_analyzers` in `__main__.py`.
+5. Add a lazy-import branch to `build_analyzers` in `__main__.py` that binds `client=create_client(key)`.
 
-Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its token. In `__main__.py`, add a branch to the `TaskGroup` in `serve` and to the "no channel configured" check in `main`.
+Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its settings (a sub-record such as `DiscordSettings` when there is more than a token). In `__main__.py`, add a branch to the `TaskGroup` in `serve` and to the "no channel configured" check in `main`.
 
 ## Warcraft Logs
 
@@ -108,4 +124,4 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its t
 
 ## Current state
 
-Schemas, core and config are implemented. The adapters (`channels/*`, `analyzers/*`, `warcraftlogs/client.py` and `fetch.py`) are stubs that raise `NotImplementedError`.
+Implemented: schemas, core, config, the Discord channel, the Claude analyzer and the Warcraft Logs fetcher. Claude is the default analyzer and handles every request. The Telegram channel and the Gemini and OpenAI analyzers are stubs that raise `NotImplementedError`. The Warcraft Logs queries and death-event field names (`friendlyPlayers`, `killingAbilityGameID`) are not yet checked against a live response: run `wcl-fetch` on a real report to confirm them.
