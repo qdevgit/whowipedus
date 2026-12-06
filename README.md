@@ -1,2 +1,2 @@
 # whowipedus
-Bot to analyze warcraft logs using connected AI and past a summary into notifiatons channels like discord/telegram etc.
+A bot that connects to discord (or other chat channels) to recieve commands to analyze warcraft logs for problems in fights.
