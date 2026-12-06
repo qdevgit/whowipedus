@@ -9,11 +9,12 @@ commands. It runs in an empty temporary directory, so no project CLAUDE.md ends 
 prompt, and without API credentials in its environment, so it always uses the login.
 
 The model and effort are fixed here, not taken from the login's Claude Code settings, and prompt
-caching is off. That is the cheapest setup measured to give the same answers as the default
-(Opus at Claude Code's default effort, cached): about $0.12 per check instead of $0.37, in 20 s
-instead of 85 s. Every fight is a new prompt, so a cache write (2x the input price for the 1-hour
-cache Claude Code uses) is never read back. Re-measure before changing MODEL or EFFORT: Sonnet
-at low or medium effort and Haiku at any effort gave worse answers.
+caching is off. Measured on three fights, this gives the same answers as the default (Opus at
+Claude Code's default effort, cached) for about $0.14 per check instead of $0.37, in 25 s instead
+of 85 s. Low effort found the same for $0.12 in 20 s. Every fight is a new prompt, so a cache
+write (2x the input price for the 1-hour cache Claude Code uses) is never read back. Re-measure
+before changing MODEL or EFFORT: Sonnet at low or medium effort and Haiku at any effort gave
+worse answers.
 """
 
 import asyncio
@@ -30,7 +31,7 @@ from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 
 EXECUTABLE = "claude"
 MODEL = "claude-opus-5-5"
-EFFORT = "low"
+EFFORT = "medium"
 TIMEOUT_SECONDS = 600
 API_CREDENTIALS = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"})
 NO_PROMPT_CACHING = MappingProxyType({"DISABLE_PROMPT_CACHING": "1"})
