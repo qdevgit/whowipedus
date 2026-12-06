@@ -1,7 +1,8 @@
 """Warcraft Logs data, normalized for the rest of the app.
 
-Produced by whowipedus.warcraftlogs, consumed by whowipedus.core. Add fields here as analyses
-need more of the report (damage taken, interrupts, dispels, buffs...).
+Produced by whowipedus.warcraftlogs, consumed by whowipedus.core. All of FightData goes into the
+prompt as JSON, so it holds compact summaries of a fight, never raw events. Every time is in
+seconds from the pull, rounded to 0.1 s.
 """
 
 from dataclasses import dataclass
@@ -16,11 +17,10 @@ class ReportRef:
 
 
 @dataclass(frozen=True, slots=True)
-class Actor:
-    id: int
+class Phase:
     name: str
-    type: str  # "Player", "NPC", "Pet"
-    sub_type: str  # class for players ("Mage"), "Boss" for bosses
+    start: float
+    intermission: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,18 +28,128 @@ class Fight:
     id: int
     encounter_id: int
     name: str
-    difficulty: int | None
+    zone: str | None
+    difficulty: str | None  # "Mythic", "Heroic", ...
+    size: int | None  # players in the raid
     kill: bool | None
-    start_time: int  # ms from report start
-    end_time: int  # ms from report start
-    boss_percentage: float | None  # boss HP left on a wipe
+    duration: float
+    boss_hp_left: float | None  # percent of the current boss's health left at the end
+    fight_left: float | None  # percent of the whole encounter left, all phases counted
+    average_item_level: float | None
+    phases: tuple[Phase, ...]  # in the order they started
+
+
+@dataclass(frozen=True, slots=True)
+class NamedAmount:
+    name: str
+    amount: int
+
+
+@dataclass(frozen=True, slots=True)
+class Cooldown:
+    """A tracked cooldown (raid, external, personal or utility) and when a player used it."""
+
+    ability: str
+    kind: str  # "raid", "external", "personal", "utility"
+    times: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Player:
+    name: str
+    class_name: str
+    spec: str | None
+    role: str | None  # "tank", "healer", "dps"
+    item_level: float | None
+    dps: int
+    hps: int
+    overheal_percent: int
+    damage_taken: int
+    active_percent: int | None  # share of the fight spent casting or attacking
+    potions: int
+    healthstones: int
+    cooldowns: tuple[Cooldown, ...]  # in the order first used
+
+
+@dataclass(frozen=True, slots=True)
+class Hit:
+    time: float
+    ability: str
+    source: str
+    amount: int
+    absorbed: int
+    overkill: int
 
 
 @dataclass(frozen=True, slots=True)
 class Death:
-    actor_id: int
-    timestamp: int  # ms from report start
+    player: str
+    time: float
     killing_ability: str | None
+    overkill: int | None
+    damage_taken: tuple[NamedAmount, ...]  # by ability, in Warcraft Logs' death recap window
+    healing_received: int  # in the same window
+    last_hits: tuple[Hit, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerDamage:
+    player: str
+    amount: int
+    hits: int
+
+
+@dataclass(frozen=True, slots=True)
+class AbilityDamage:
+    """Damage that players took from one enemy ability."""
+
+    ability: str
+    source: str  # the enemy that dealt most of it
+    total: int
+    hits: int
+    players: tuple[PlayerDamage, ...]  # most damage first
+
+
+@dataclass(frozen=True, slots=True)
+class EnemyCasts:
+    source: str
+    ability: str
+    times: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerTimes:
+    player: str
+    times: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Debuff:
+    """A debuff that enemies put on players, with who got it and when."""
+
+    ability: str
+    targets: tuple[PlayerTimes, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Interrupt:
+    """An enemy spell that players can interrupt."""
+
+    ability: str
+    started: int
+    interrupted: int
+    completed: int  # casts that went through
+    by: tuple[NamedAmount, ...]  # interrupts per player
+
+
+@dataclass(frozen=True, slots=True)
+class Dispel:
+    """A debuff on players that can be dispelled."""
+
+    ability: str
+    applied: int
+    dispelled: int
+    by: tuple[NamedAmount, ...]  # dispels per player
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,5 +158,11 @@ class FightData:
 
     report_code: str
     fight: Fight
-    actors: tuple[Actor, ...]
+    players: tuple[Player, ...]  # tanks, then healers, then dps
     deaths: tuple[Death, ...]
+    damage_taken: tuple[AbilityDamage, ...]  # from enemies, by ability, most first
+    enemy_casts: tuple[EnemyCasts, ...]
+    debuffs: tuple[Debuff, ...]
+    interrupts: tuple[Interrupt, ...]
+    dispels: tuple[Dispel, ...]
+    damage_to_enemies: tuple[NamedAmount, ...]  # damage players dealt to each enemy, most first

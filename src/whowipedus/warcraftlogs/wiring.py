@@ -5,6 +5,7 @@ adapter imports it.
 """
 
 import logging
+import time
 from functools import partial
 
 import httpx
@@ -37,15 +38,17 @@ def logged_fetch(fetch: FetchFight) -> FetchFight:
     """Wrap a FetchFight so every fetched fight is summarized in the log."""
 
     async def fetch_and_log(ref: ReportRef) -> FightData:
+        started = time.monotonic()
         data = await fetch(ref)
         fight = data.fight
         log.info(
-            "Fetched report %s fight %d (%s, %s): %d players, %d deaths",
+            "Fetched report %s fight %d (%s, %s) in %.1f s: %d players, %d deaths",
             data.report_code,
             fight.id,
             fight.name,
             "kill" if fight.kill else "wipe",
-            len(data.actors),
+            time.monotonic() - started,
+            len(data.players),
             len(data.deaths),
         )
         return data

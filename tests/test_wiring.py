@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from whowipedus.analyzers.wiring import build_analyzers
+from whowipedus.analyzers.wiring import build_analyzers, logged_analyzer
 from whowipedus.config import Settings
-from whowipedus.schemas.analysis import AnalyzerName
+from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 from whowipedus.schemas.logs import Fight, FightData, ReportRef
 from whowipedus.warcraftlogs.wiring import logged_fetch
 
@@ -17,9 +17,28 @@ async def test_logged_fetch_returns_the_data_and_logs_a_summary(
 ) -> None:
     data = FightData(
         report_code="abc",
-        fight=Fight(1, 2, "Test Boss", 5, False, 0, 1000, 50.0),
-        actors=(),
+        fight=Fight(
+            id=1,
+            encounter_id=2,
+            name="Test Boss",
+            zone=None,
+            difficulty="Mythic",
+            size=20,
+            kill=False,
+            duration=1.0,
+            boss_hp_left=50.0,
+            fight_left=50.0,
+            average_item_level=None,
+            phases=(),
+        ),
+        players=(),
         deaths=(),
+        damage_taken=(),
+        enemy_casts=(),
+        debuffs=(),
+        interrupts=(),
+        dispels=(),
+        damage_to_enemies=(),
     )
 
     async def fetch(ref: ReportRef) -> FightData:
@@ -28,7 +47,38 @@ async def test_logged_fetch_returns_the_data_and_logs_a_summary(
     with caplog.at_level(logging.INFO):
         assert await logged_fetch(fetch)(ReportRef("abc", 1)) is data
 
-    assert "Fetched report abc fight 1 (Test Boss, wipe): 0 players, 0 deaths" in caplog.text
+    assert "Fetched report abc fight 1 (Test Boss, wipe) in " in caplog.text
+    assert "s: 0 players, 0 deaths" in caplog.text
+
+
+async def test_logged_analyzer_logs_the_full_prompt_and_answer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    result = AnalysisResult(AnalyzerName.CLAUDE_TERMINAL, "model-x", "The tank died.")
+
+    async def analyze(prompt: Prompt) -> AnalysisResult:
+        return result
+
+    analyze_and_log = logged_analyzer(AnalyzerName.CLAUDE_TERMINAL, analyze)
+    with caplog.at_level(logging.INFO):
+        assert await analyze_and_log(Prompt("Be brief.", "Fight JSON")) is result
+
+    assert "--- system ---\nBe brief.\n--- user ---\nFight JSON" in caplog.text
+    assert "Answer from claude_terminal (model-x) after " in caplog.text
+    assert "14 chars:\nThe tank died." in caplog.text
+
+
+async def test_logged_analyzer_logs_a_failure_and_raises_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def analyze(prompt: Prompt) -> AnalysisResult:
+        raise RuntimeError("claude failed")
+
+    analyze_and_log = logged_analyzer(AnalyzerName.CLAUDE_TERMINAL, analyze)
+    with caplog.at_level(logging.INFO), pytest.raises(RuntimeError, match="claude failed"):
+        await analyze_and_log(Prompt("s", "u"))
+
+    assert "claude_terminal failed after " in caplog.text
 
 
 def test_build_analyzers_has_claude_terminal_and_each_analyzer_with_a_key(

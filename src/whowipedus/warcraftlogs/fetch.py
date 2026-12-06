@@ -1,25 +1,36 @@
-"""GraphQL queries for report data, and pure functions that map their JSON to schemas."""
+"""GraphQL queries for one fight, and the requests that run them.
 
-from collections.abc import Iterable, Sequence
-from typing import Any
+fetch_fight makes three kinds of request: the report (fights, actors, abilities, phase names),
+one query for all the fight's tables (players, deaths, damage and healing, interrupts,
+dispels), and four event streams (enemy casts, debuffs on players, player casts, damage taken).
+mapping.py turns the JSON into schemas.
+"""
+
+import asyncio
+from collections.abc import Mapping, Sequence
 
 import httpx
 
 from whowipedus.schemas.errors import RequestRejected
-from whowipedus.schemas.logs import Actor, Death, Fight, FightData, ReportRef
+from whowipedus.schemas.logs import FightData, ReportRef
 from whowipedus.warcraftlogs.client import graphql
+from whowipedus.warcraftlogs.mapping import Json, map_fight_data
 
-type Json = dict[str, Any]
+EVENTS_PAGE_LIMIT = 10000
 
 REPORT_QUERY = """
 query Report($code: String!) {
   reportData {
     report(code: $code) {
+      zone { name }
+      phases { encounterID phases { id name isIntermission } }
       fights {
-        id encounterID name difficulty kill startTime endTime fightPercentage friendlyPlayers
+        id encounterID name difficulty size kill startTime endTime
+        fightPercentage bossPercentage averageItemLevel friendlyPlayers
+        phaseTransitions { id startTime }
       }
       masterData {
-        actors { id name type subType }
+        actors { id name type subType petOwner }
         abilities { gameID name }
       }
     }
@@ -27,11 +38,49 @@ query Report($code: String!) {
 }
 """
 
-DEATHS_QUERY = """
-query Deaths($code: String!, $fightId: Int!, $startTime: Float!, $endTime: Float!) {
+TABLES_QUERY = """
+query Tables($code: String!, $fightIds: [Int]!, $startTime: Float!, $endTime: Float!) {
   reportData {
     report(code: $code) {
-      events(fightIDs: [$fightId], dataType: Deaths, startTime: $startTime, endTime: $endTime) {
+      playerDetails(fightIDs: $fightIds)
+      deaths: table(
+        dataType: Deaths, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
+      )
+      damageDone: table(
+        dataType: DamageDone, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
+      )
+      healing: table(
+        dataType: Healing, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
+      )
+      damageTaken: table(
+        dataType: DamageTaken, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
+      )
+      enemyDamageTaken: table(
+        dataType: DamageTaken, hostilityType: Enemies,
+        fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
+      )
+      interrupts: table(
+        dataType: Interrupts, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
+      )
+      dispels: table(
+        dataType: Dispels, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
+      )
+    }
+  }
+}
+"""
+
+EVENTS_QUERY = """
+query Events(
+  $code: String!, $fightIds: [Int]!, $startTime: Float!, $endTime: Float!,
+  $dataType: EventDataType!, $hostilityType: HostilityType!, $limit: Int!
+) {
+  reportData {
+    report(code: $code) {
+      events(
+        fightIDs: $fightIds, startTime: $startTime, endTime: $endTime,
+        dataType: $dataType, hostilityType: $hostilityType, limit: $limit
+      ) {
         data
         nextPageTimestamp
       }
@@ -42,38 +91,61 @@ query Deaths($code: String!, $fightId: Int!, $startTime: Float!, $endTime: Float
 
 
 async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) -> FightData:
-    """Fetch one fight (the last one if ref.fight_id is None) with its players and their deaths."""
+    """Fetch one fight (the last one if ref.fight_id is None) with all an analysis can use."""
     data = await graphql(http, token=token, query=REPORT_QUERY, variables={"code": ref.code})
     report = report_or_reject(data, ref.code)
     raw_fight = pick_fight(report["fights"], ref)
-    fight = map_fight(raw_fight)
-    players = map_players(report["masterData"]["actors"], raw_fight.get("friendlyPlayers") or [])
-    events = await fetch_death_events(http, token, ref.code, fight)
-    return FightData(
-        report_code=ref.code,
-        fight=fight,
-        actors=players,
-        deaths=map_deaths(
-            events, report["masterData"]["abilities"], {player.id for player in players}
-        ),
+    span = {
+        "code": ref.code,
+        "fightIds": [raw_fight["id"]],
+        "startTime": raw_fight["startTime"],
+        "endTime": raw_fight["endTime"],
+    }
+    tables, enemy_casts, debuffs, casts, damage_taken = await asyncio.gather(
+        fetch_tables(http, token, span),
+        fetch_events(http, token, span, "Casts", "Enemies"),
+        fetch_events(http, token, span, "Debuffs", "Friendlies"),
+        fetch_events(http, token, span, "Casts", "Friendlies"),
+        fetch_events(http, token, span, "DamageTaken", "Friendlies"),
+    )
+    return map_fight_data(
+        ref.code,
+        report,
+        raw_fight,
+        tables,
+        enemy_casts=enemy_casts,
+        debuffs=debuffs,
+        casts=casts,
+        damage_taken=damage_taken,
     )
 
 
-async def fetch_death_events(
-    http: httpx.AsyncClient, token: str, code: str, fight: Fight
+async def fetch_tables(http: httpx.AsyncClient, token: str, span: Mapping[str, object]) -> Json:
+    """The fight's tables, keyed by their alias in TABLES_QUERY."""
+    data = await graphql(http, token=token, query=TABLES_QUERY, variables=span)
+    return report_or_reject(data, str(span["code"]))
+
+
+async def fetch_events(
+    http: httpx.AsyncClient,
+    token: str,
+    span: Mapping[str, object],
+    data_type: str,
+    hostility: str,
 ) -> list[Json]:
-    """Fetch every page of the fight's death events."""
+    """Every page of one kind of event in the fight."""
     events: list[Json] = []
-    start: float | None = fight.start_time
+    start: object = span["startTime"]
     while start is not None:
         variables = {
-            "code": code,
-            "fightId": fight.id,
+            **span,
             "startTime": start,
-            "endTime": fight.end_time,
+            "dataType": data_type,
+            "hostilityType": hostility,
+            "limit": EVENTS_PAGE_LIMIT,
         }
-        data = await graphql(http, token=token, query=DEATHS_QUERY, variables=variables)
-        page = report_or_reject(data, code)["events"]
+        data = await graphql(http, token=token, query=EVENTS_QUERY, variables=variables)
+        page = report_or_reject(data, str(span["code"]))["events"]
         events.extend(page["data"])
         start = page["nextPageTimestamp"]
     return events
@@ -95,44 +167,3 @@ def pick_fight(fights: Sequence[Json], ref: ReportRef) -> Json:
     if found is None:
         raise RequestRejected(f"Fight {ref.fight_id} was not found in report {ref.code}.")
     return found
-
-
-def map_fight(raw: Json) -> Fight:
-    return Fight(
-        id=raw["id"],
-        encounter_id=raw["encounterID"],
-        name=raw["name"],
-        difficulty=raw.get("difficulty"),
-        kill=raw.get("kill"),
-        start_time=int(raw["startTime"]),
-        end_time=int(raw["endTime"]),
-        boss_percentage=raw.get("fightPercentage"),
-    )
-
-
-def map_players(actors: Iterable[Json], player_ids: Iterable[int]) -> tuple[Actor, ...]:
-    """Keep only the actors that were players in the fight."""
-    wanted = set(player_ids)
-    return tuple(
-        Actor(id=actor["id"], name=actor["name"], type=actor["type"], sub_type=actor["subType"])
-        for actor in actors
-        if actor["id"] in wanted
-    )
-
-
-def map_deaths(
-    events: Iterable[Json], abilities: Iterable[Json], actor_ids: set[int]
-) -> tuple[Death, ...]:
-    """Keep the death events of the given actors, naming the ability that killed each one."""
-    names = {ability["gameID"]: ability["name"] for ability in abilities}
-    return tuple(
-        Death(
-            actor_id=event["targetID"],
-            timestamp=int(event["timestamp"]),
-            killing_ability=names.get(
-                event.get("killingAbilityGameID") or event.get("abilityGameID")
-            ),
-        )
-        for event in events
-        if event.get("type") == "death" and event.get("targetID") in actor_ids
-    )

@@ -32,10 +32,13 @@ channels/discord.run            `/check url:<link>` in the configured channel ->
     FetchFight port             = warcraftlogs.fetch.fetch_fight            -> FightData
     core.prompts.build_prompt   constants' prompt + FightData as JSON       -> Prompt
     Analyze port                = analyzers/claude_terminal.analyze         -> AnalysisResult
-  channel posts AnalysisResult.text (markdown), split to fit the platform's message limit
+  channel converts AnalysisResult.text (Markdown) to what the platform shows, then posts it
+  split to fit the message limit   (Discord: channels/discord_markdown.to_discord)
 ```
 
-`AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (`claude_terminal`). The prompt text lives in `constants.py`.
+`AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (`claude_terminal`). The prompt text lives in `constants.py`. It asks for an answer in Russian, of at most `MAX_ANSWER_CHARS` (1500) characters so it fits one Discord message (2000). The Discord channel still splits a longer answer, and logs a warning when it does.
+
+The Discord channel runs one `/check` at a time (`in_turn` in `channels/discord.py`). One sent while another runs waits its turn, in arrival order, and the channel is told at once that it is waiting. If Discord refuses a follow-up because 15 minutes have passed since the command, the answer is posted as a normal channel message.
 
 Ports are defined in `schemas/ports.py`. The wiring happens only in the composition root, which is made of:
 - the two entry points: `src/whowipedus/__main__.py` (the bot) and `src/whowipedus/warcraftlogs/__main__.py` (`wcl-fetch`);
@@ -87,6 +90,7 @@ The bot wires a request in three separate steps, so each can run without the nex
   - analyzer: `async def analyze(prompt: Prompt, *, <dependencies>) -> AnalysisResult`. Dependencies are whatever the composition root creates once: an SDK client, an API key, or for `claude_terminal` the path of the `claude` command. The unimplemented stubs take `api_key`.
   - channel: `async def run(handle: HandleRequest, *, token: str, ...) -> None`, plus keyword-only platform settings such as Discord's `channel_id`
   - Warcraft Logs: `async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) -> FightData`
+- An adapter may keep pure helpers in a module named after it, such as `channels/discord_markdown.py`, which re-renders Markdown in the subset Discord shows using `markdown-it-py` from the `discord` extra. Only that adapter imports it, and it follows the adapter's import rules.
 - Map external data (GraphQL JSON, SDK responses) to schemas with pure functions inside the adapter. Raw dicts and SDK objects never leave it.
 - Platform and provider SDKs are optional extras:
   - import an SDK only inside its adapter module;
@@ -104,11 +108,17 @@ The bot wires a request in three separate steps, so each can run without the nex
 
 - Each entry point (`__main__.py`, `warcraftlogs/__main__.py`) calls `configure_logging` (`logging_config.py`) once, right after `load_settings`. The root logger then writes to `LOG_FILE` (default `whowipedus.log` in the working directory, rotated at 10 MiB) and to stderr.
 - Every other module only creates `log = logging.getLogger(__name__)`. Never call `basicConfig`, add handlers or set levels anywhere else.
+- Log at INFO, in full, everything that passes through a channel or an analyzer:
+  - each command: who sent it, where, and its arguments;
+  - each reply posted, private hints and rejections included;
+  - each prompt and answer. `logged_analyzer` in `analyzers/wiring.py` wraps every analyzer, so an analyzer logs only provider details: tokens, time, cost, stderr.
+- Never log secrets: tokens, API keys, or credential fields from an SDK or CLI response.
 
 ### Schemas
 
 - `schemas/` is the contract between layers. Change it deliberately, and update every producer and consumer in the same change.
-- `build_prompt` serializes all of `FightData` into the prompt (`asdict` + `json.dumps`). So every field costs tokens on every request and must be JSON-serializable. Add only what an analysis needs. `wcl-fetch` prints exactly this payload.
+- `build_prompt` serializes all of `FightData` into the prompt (`asdict` + `json.dumps(ensure_ascii=False)`, so Cyrillic names stay readable and cheap). Every field costs tokens on every request and must be JSON-serializable.
+- `FightData` holds compact summaries of the fight, never raw events: about 50 KB, or 28k tokens, for a 20-player Mythic pull. All times are seconds from the pull. Before adding data, run `wcl-fetch` and check what it adds to the payload, which `wcl-fetch` prints exactly.
 - `Prompt` is provider-neutral. Shape provider-specific requests (message format, model, token limits) inside the analyzer.
 
 ## Adding an analyzer or a channel
@@ -125,7 +135,16 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
 ## Warcraft Logs
 
 - warcraftlogs.com does not allow AI access. Never fetch its pages with web tools.
-- All data comes through the v2 GraphQL API, using an OAuth client-credentials token from `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`. `client.py` handles transport (token, GraphQL POST); `fetch.py` holds the queries and the JSON-to-schema mapping.
+- All data comes through the v2 GraphQL API, using an OAuth client-credentials token from `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`. `client.py` handles transport (token, GraphQL POST). `fetch.py` holds the queries and runs them: the report, one aliased query for all the fight's tables, and four paginated event streams, run concurrently. `mapping.py` holds the pure JSON-to-schema functions.
+- What a fight includes:
+  - phases and fight details;
+  - players with role, spec, item level, DPS, HPS, active time, potions and healthstones, plus their cooldown use. Cooldowns come from the fixed list in `warcraftlogs/cooldowns.py`, matched by English ability name and grouped as raid, external, personal or utility. A pet's casts count for its owner;
+  - deaths with Warcraft Logs' death recap;
+  - damage taken from each enemy ability, with every player's share;
+  - enemy casts, and enemy debuffs on players;
+  - interrupts and dispels;
+  - the damage done to each enemy.
+- Damage-taken tables list only the top 5 players per ability, so `mapping.py` adds up the per-player shares from the damage events itself.
 - To look at real report data, run `wcl-fetch`.
 
 ## Testing
@@ -141,3 +160,5 @@ Implemented: schemas, core, config, the Discord channel, the `claude_terminal` a
 `claude_terminal` is the default analyzer and handles every request. It runs the Claude Code CLI (`claude -p`) on the login of whoever runs the bot. That login is for its owner's own use: the owner limits who can run `/check` with Discord's channel and command permissions, not with bot settings. When other people need to run `/check`, implement the `claude` analyzer on API access from the organization (a key or a Claude Console sign-in) and make it the default instead.
 
 `claude_terminal` runs `claude` with no tools (`--tools ""`), in an empty temporary directory, and without `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` in its environment. Keep all three: fight data is outside text, and the CLI must use the login.
+
+It also fixes the model and effort (`MODEL`, `EFFORT` in `analyzers/claude_terminal.py`: Opus at `low`) and turns prompt caching off (`DISABLE_PROMPT_CACHING`). In December 2026 this was measured on three fights to give the same findings as Opus at Claude Code's default effort with caching, for about a third of the cost ($0.12 against $0.37 a check) and in a quarter of the time. Every fight is a new prompt, so a cache write is never read back. Most of what is left is input tokens (about $0.10 for 25k tokens), so the payload size now drives the cost. Before changing the model, effort or prompt, compare answers on real fights. Sonnet at low or medium effort and Haiku at any effort gave worse answers.

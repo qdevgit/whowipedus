@@ -17,7 +17,6 @@ for one fight and prints the analysis, with no chat channel involved.
 import argparse
 import asyncio
 import logging
-import time
 from collections.abc import Sequence
 from functools import partial
 
@@ -52,14 +51,10 @@ async def check(
     settings: Settings, analyzers: dict[AnalyzerName, Analyze], request: AnalyzeRequest
 ) -> AnalysisResult:
     """One analysis without any chat channel: steps 1 and 2."""
+    log.info("check from the terminal: %r (question: %r)", request.fight_url, request.question)
     async with http_client() as http:
         fetch = await fight_fetcher(http, settings)
-        started = time.monotonic()
-        result = await analysis_handler(fetch, analyzers)(request)
-    log.info(
-        "Analyzed with %s (%s) in %.0f s", result.analyzer, result.model, time.monotonic() - started
-    )
-    return result
+        return await analysis_handler(fetch, analyzers)(request)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

@@ -9,7 +9,7 @@ from whowipedus.schemas.logs import FightData
 
 
 def build_prompt(data: FightData, question: str | None = None) -> Prompt:
-    fight_json = json.dumps(asdict(data), separators=(",", ":"))
+    fight_json = json.dumps(asdict(data), ensure_ascii=False, separators=(",", ":"))
     return Prompt(
         system=SYSTEM_PROMPT,
         user=USER_PROMPT_TEMPLATE.format(
