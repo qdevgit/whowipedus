@@ -35,14 +35,12 @@ def map_players(
     details = _player_details(tables["playerDetails"])
     damage = entries_by_id(tables["damageDone"])
     healing = entries_by_id(tables["healing"])
-    taken = entries_by_id(tables["damageTaken"])
     players = [
         _map_player(
             actor,
             details.get(actor["id"], (None, {})),
             damage.get(actor["id"], {}),
             healing.get(actor["id"], {}),
-            taken.get(actor["id"], {}),
             duration,
             cooldowns.get(actor["id"], ()),
         )
@@ -57,25 +55,19 @@ def _map_player(
     role_and_details: tuple[str | None, Json],
     damage: Json,
     healing: Json,
-    taken: Json,
     duration: float,
     cooldowns: tuple[Cooldown, ...],
 ) -> Player:
     role, details = role_and_details
     specs = details.get("specs") or []
-    healed = healing.get("total", 0)
-    overheal = healing.get("overheal", 0)
     active_ms = (healing if role == "healer" else damage).get("activeTime")
     return Player(
         name=actor["name"],
         class_name=actor["subType"],
         spec=specs[0].get("spec") if specs else None,
         role=role,
-        item_level=details.get("maxItemLevel"),
         dps=per_second(damage.get("total", 0), duration),
-        hps=per_second(healed, duration),
-        overheal_percent=percent(overheal, healed + overheal),
-        damage_taken=int(taken.get("total", 0)),
+        hps=per_second(healing.get("total", 0), duration),
         active_percent=None if active_ms is None else percent(active_ms, duration * 1000),
         cooldowns=cooldowns,
     )

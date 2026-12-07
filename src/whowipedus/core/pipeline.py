@@ -8,7 +8,7 @@ from whowipedus.core.fight_url import deaths_link, fight_link, parse_fight_url
 from whowipedus.core.prompts import build_prompt
 from whowipedus.core.pulls import same_boss, summarize_pull
 from whowipedus.core.reference import compare_with_kills, reference_refs
-from whowipedus.schemas.analysis import AnalyzerName, FightAnalysis
+from whowipedus.schemas.analysis import AnalyzerName, FightAnalysis, Prompt
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.logs import FightData, ReportRef
@@ -37,17 +37,32 @@ async def run_analysis(
     if analyze is None:
         configured = ", ".join(sorted(analyzers)) or "ни одного"
         raise RequestRejected(f"Анализатор '{name}' не настроен; настроены: {configured}")
-    ref = parse_fight_url(request.fight_url)
-    data = await fetch_fight(ref)
-    previous = same_boss(request.previous, data.fight)
-    reference = await _reference(data, fetch_reference, references)
-    result = await analyze(build_prompt(data, request.question, previous, reference))
+    data, prompt = await fight_prompt(
+        request, fetch_fight=fetch_fight, fetch_reference=fetch_reference, references=references
+    )
+    result = await analyze(prompt)
     return FightAnalysis(
         result=result,
         pull=summarize_pull(data, request.pull),
         url=fight_link(data.report_code, data.fight.id),
         deaths_url=deaths_link(data.report_code, data.fight.id),
     )
+
+
+async def fight_prompt(
+    request: AnalyzeRequest,
+    *,
+    fetch_fight: FetchFight,
+    fetch_reference: FetchReference,
+    references: Mapping[tuple[int, str], Sequence[ReportRef]] = REFERENCE_KILLS,
+) -> tuple[FightData, Prompt]:
+    """The request's fight, and the prompt an analyzer gets about it. Raises RequestRejected,
+    before any IO, for a link that isn't a Warcraft Logs report."""
+    ref = parse_fight_url(request.fight_url)
+    data = await fetch_fight(ref)
+    previous = same_boss(request.previous, data.fight)
+    reference = await _reference(data, fetch_reference, references)
+    return data, build_prompt(data, request.question, previous, reference)
 
 
 async def _reference(

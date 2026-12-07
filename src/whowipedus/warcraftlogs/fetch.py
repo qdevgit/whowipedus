@@ -64,9 +64,6 @@ query Tables($code: String!, $fightIds: [Int]!, $startTime: Float!, $endTime: Fl
       healing: table(
         dataType: Healing, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
       )
-      damageTaken: table(
-        dataType: DamageTaken, fightIDs: $fightIds, startTime: $startTime, endTime: $endTime
-      )
       enemyDamageTaken: table(
         dataType: DamageTaken, hostilityType: Enemies,
         fightIDs: $fightIds, startTime: $startTime, endTime: $endTime

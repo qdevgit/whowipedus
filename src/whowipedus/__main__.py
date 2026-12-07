@@ -12,7 +12,8 @@ without the next:
    statistics (the PullStats port), on every configured channel.
 
 `whowipedus` (or `whowipedus bot`) runs all three. `whowipedus check <link>` runs steps 1 and 2
-for one fight and prints the analysis, with no chat channel involved.
+for one fight and prints the analysis, with no chat channel involved. `whowipedus prompt <link>`
+runs step 1 and prints the prompt an analyzer would get, without calling one.
 """
 
 import argparse
@@ -25,11 +26,11 @@ from whowipedus.analyzers.wiring import build_analyzers
 from whowipedus.channels.wiring import run_channels
 from whowipedus.config import Settings, load_settings
 from whowipedus.constants import DEFAULT_ANALYZER
-from whowipedus.core.pipeline import run_analysis
+from whowipedus.core.pipeline import fight_prompt, run_analysis
 from whowipedus.core.pulls import pull_stats
 from whowipedus.core.watch import watch_report
 from whowipedus.logging_config import configure_logging
-from whowipedus.schemas.analysis import AnalyzerName, FightAnalysis
+from whowipedus.schemas.analysis import AnalyzerName, FightAnalysis, Prompt
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.ports import (
@@ -92,6 +93,18 @@ async def _check(
         return await handle(request)
 
 
+async def _prompt(settings: Settings, request: AnalyzeRequest) -> Prompt:
+    """The prompt an analyzer would get about one fight: step 1, and no analyzer."""
+    async with http_client() as http:
+        token = await wcl_token(http, settings)
+        _, prompt = await fight_prompt(
+            request,
+            fetch_fight=fight_fetcher(http, token),
+            fetch_reference=reference_fetcher(http, token),
+        )
+        return prompt
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="whowipedus", description="Find what went wrong in a Warcraft Logs fight."
@@ -105,6 +118,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     check_parser.add_argument(
         "--question", help="what to ask about the fight (default: what went wrong)"
     )
+    prompt_parser = commands.add_parser(
+        "prompt", help="print the prompt an analyzer would get about one fight, without one"
+    )
+    prompt_parser.add_argument("url", help="link to a fight on warcraftlogs.com")
+    prompt_parser.add_argument("--question", help="what to ask about the fight")
     return parser.parse_args(argv)
 
 
@@ -123,6 +141,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
     settings = load_settings()
     configure_logging(settings.log_file, settings.log_level)
+    if args.command == "prompt":
+        _print_prompt(settings, AnalyzeRequest(fight_url=args.url, question=args.question))
+        return
     if args.command != "check":
         check_channels(settings)
     analyzers = build_analyzers(settings)
@@ -139,6 +160,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         print(f"{analysis.url}\n\n{analysis.result.text}")
     else:
         asyncio.run(_serve(settings, analyzers))
+
+
+def _print_prompt(settings: Settings, request: AnalyzeRequest) -> None:
+    try:
+        prompt = asyncio.run(_prompt(settings, request))
+    except RequestRejected as error:
+        raise SystemExit(str(error)) from None
+    print(f"--- system ({len(prompt.system)} chars) ---\n{prompt.system}\n")
+    print(f"--- user ({len(prompt.user)} chars) ---\n{prompt.user}")
 
 
 if __name__ == "__main__":

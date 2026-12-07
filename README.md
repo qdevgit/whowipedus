@@ -10,7 +10,7 @@ Hexagonal, functional and data-oriented. Classes are used only as frozen datacla
 src/whowipedus/
 ├── __main__.py      entry point: the `bot` and `check` commands
 ├── config.py        Settings from environment variables
-├── constants.py     default analyzer and the fight-analysis prompt
+├── constants.py     default analyzer, the fight-analysis prompt, boss notes
 ├── schemas/         shared frozen dataclasses, ports (callable types) and RequestRejected
 ├── core/            pure use-case logic: parse link → fetch fight → build prompt → analyze;
 │                    and watching a report for new boss pulls
@@ -48,7 +48,11 @@ To ask something specific, add the optional `question` option after the link: pr
 /check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19 question:почему лёг танк на 2:30?
 ```
 
-You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Above the analysis is a line with the boss, the difficulty, kill or wipe and how much of the encounter was left, and two links to Warcraft Logs: the fight and its deaths, to check the analysis by hand. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, the first five deaths with their death recap and only who, when and from what for the deaths after them, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. It says who wiped the raid, which mechanics failed and who took avoidable damage. Once two players have died in the fight's last 30 seconds, it ignores the rest of the fight, since the raid is already wiping. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message. Before posting, the bot checks the Markdown and converts what Discord can't show: tables become code blocks, and level 4–6 headings become bold lines. If an answer is ever longer than one message, it's split into several.
+You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Above the analysis is a line with the boss, the difficulty, kill or wipe and how much of the encounter was left, and two links to Warcraft Logs: the fight and its deaths, to check the analysis by hand. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, the first five deaths with their death recap and only who, when and from what for the deaths after them, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. Damage and debuffs that hit the whole raid come in short, with only the players hit far more often than the rest, since every player's share of them costs tokens and tells nothing. Claude finds the moment the wipe became certain and ignores what came after it. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message, always in three sections:
+
+- **Кто вайпнул**: the player or players whose mistake started the deaths that lost the pull, what they did, when, and what it led to. On a kill, **Ближе всего к вайпу**: the failure that came closest to a wipe.
+- **Провалы механик**: each mechanic handled wrong, with who handled it wrong and when.
+- **Избегаемый урон**: each avoidable ability, with who took it and how many hits, the most first. Before posting, the bot checks the Markdown and converts what Discord can't show: tables become code blocks, and level 4–6 headings become bold lines. If an answer is ever longer than one message, it's split into several.
 
 Everything the bot posts in Discord is in Russian. Questions can be in Russian or English.
 
@@ -78,6 +82,8 @@ The bot keeps the summaries in memory: restarting it loses them. `/watch` of the
 
 Claude compares each pull of a boss with kills of it by other raids, listed in `REFERENCE_KILLS` in [`constants.py`](src/whowipedus/constants.py). It sees which enemy abilities only your pull had, which usually punish a failed mechanic, which raid cooldowns the kills used at the time your raid died, who took an ability far more often than anyone in the kills, and how much the kills dispelled. Many bosses run on a fixed timeline, so the times match within a few seconds whatever the players. Add two or three public kills of each boss you progress on.
 
+A boss can also have notes, in `BOSS_NOTES` in [`constants.py`](src/whowipedus/constants.py): what its abilities do, which damage nobody can avoid, which only tanks take, and whom each failure points at. Claude doesn't know a boss newer than its training, and without notes it can't tell an avoidable ability from raid damage, or a failure from something that happens in every kill. Mythic Ula'tek has notes, written from the encounter journal, the Method and LFCarry guides and the three reference kills: who carried which egg and who touched, what hatched a Viper, who snapped Grasping Fangs late, which adds were loose, and the fixed timeline. Notes are added only for their boss and difficulty. Check each line against the reference kills before adding one: a Boiling Venom cast, for example, looks like an enrage, but every kill's Rawlings cast it as they spawn.
+
 The cooldowns Claude checks (raid cooldowns, externals, personal defensives, healthstones and health potions, battle res and Bloodlust, combat and mana potions) are a fixed list of English ability names in [`cooldowns.py`](src/whowipedus/warcraftlogs/cooldowns.py). Add abilities there, and the new potions each expansion. Warcraft Logs' own potion and healthstone counts stay at 0, so they are counted by their casts, and a potion drunk before the pull doesn't show. A channeled cooldown, such as Divine Hymn or Tranquility, counts once, not once per tick. A link without `fight=` means the last fight in the report.
 
 To check fetching and analysis without Discord, run one fight from the terminal. It prints the fight's link and the same analysis the bot would post:
@@ -85,6 +91,12 @@ To check fetching and analysis without Discord, run one fight from the terminal.
 ```sh
 uv run --env-file .env whowipedus check "https://www.warcraftlogs.com/reports/<code>?fight=<N>"
 uv run --env-file .env whowipedus check "<link>" --question "Why did the tanks die?"
+```
+
+To see exactly what Claude would get about a fight, without running Claude, print the prompt. It uses only the Warcraft Logs API: about 15 points of its limit for the fight, and 15 for each reference kill of its boss:
+
+```sh
+uv run --env-file .env whowipedus prompt "<link>"
 ```
 
 ## Setup
@@ -163,7 +175,8 @@ So the log holds Discord user names and fight data. Keep it private, or set `LOG
 ```sh
 uv run --env-file .env whowipedus                 # the bot
 uv run --env-file .env whowipedus check <link>    # one fight, printed in the terminal
-uv run --env-file .env wcl-fetch <report-code> [--fight N]
+uv run --env-file .env whowipedus prompt <link>   # the prompt Claude would get, without Claude
+uv run --env-file .env wcl-fetch <report-code> [--fight N]   # the fight as fetched, as JSON
 ```
 
 ## Checks
