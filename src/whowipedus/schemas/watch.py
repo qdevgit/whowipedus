@@ -16,5 +16,5 @@ class NewFight:
     """A boss pull added to the watched report, complete and ready to analyze."""
 
     fight: FightListing
-    pull: int  # which pull of this boss it is in the report, counting from 1
+    pull: int  # which pull of this boss, at this difficulty, it is in the report, counting from 1
     url: str  # the fight's link: analyze it with HandleRequest(AnalyzeRequest(fight_url=url))

@@ -23,7 +23,8 @@ class FightListing:
     id: int
     encounter_id: int
     name: str
-    kill: bool | None
+    difficulty: str | None  # "Mythic", "Heroic", ...
+    kill: bool | None  # None: no outcome yet
     end: float  # seconds from the report's start
 
 

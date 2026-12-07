@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -50,11 +51,25 @@ async def test_logged_fetch_returns_the_data_and_logs_a_summary(
     assert "Fetched report abc fight 1 (Test Boss, wipe) in " in caplog.text
     assert "s: 0 players, 0 deaths" in caplog.text
 
+    trash = replace(data, fight=replace(data.fight, name="Trash", kill=None))
+
+    async def fetch_trash(ref: ReportRef) -> FightData:
+        return trash
+
+    with caplog.at_level(logging.INFO):
+        await logged_fetch(fetch_trash)(ReportRef("abc", 1))
+
+    assert "Fetched report abc fight 1 (Trash, no outcome) in " in caplog.text
+
 
 async def test_logged_lister_logs_a_failed_listing_and_raises_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    fights = (FightListing(id=1, encounter_id=2, name="Test Boss", kill=False, end=10.0),)
+    fights = (
+        FightListing(
+            id=1, encounter_id=2, name="Test Boss", difficulty="Mythic", kill=False, end=10.0
+        ),
+    )
     answers: list[tuple[FightListing, ...] | Exception] = [fights, RuntimeError("timed out")]
 
     async def list_fights(code: str) -> tuple[FightListing, ...]:

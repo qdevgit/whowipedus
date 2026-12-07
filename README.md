@@ -14,7 +14,7 @@ src/whowipedus/
 ├── schemas/         shared frozen dataclasses, ports (callable types) and RequestRejected
 ├── core/            pure use-case logic: parse link → fetch fight → build prompt → analyze;
 │                    and watching a report for new boss pulls
-├── channels/        driving adapters, one module per chat platform: discord, telegram
+├── channels/        driving adapters, one module or package per chat platform: discord, telegram
 ├── analyzers/       driven adapters, one module per AI provider: claude_terminal, claude, gemini, openai
 └── warcraftlogs/    Warcraft Logs v2 GraphQL fetcher; also runs on its own as `wcl-fetch`
 tests/
@@ -25,16 +25,18 @@ The bot runs in three steps, one per package, each in that package's `wiring.py`
 ### Rules
 
 - `schemas` imports nothing else from the project.
-- `core` imports only `schemas`. It does IO only through ports passed in as arguments.
+- `core` imports only `schemas` and `constants`. It does IO only through ports passed in as arguments.
 - The adapters in `channels`, `analyzers` and `warcraftlogs` import only `schemas`: never `core`, never each other.
 - Only the composition root imports across layers: the `__main__` modules, plus each package's `wiring.py`, which may import `config` and its own package's adapters. They bind each adapter's dependencies (HTTP client, API key, token) with `functools.partial` so it fits its port.
 - A port is a `type` alias for a callable, in `schemas/ports.py`. It is not an interface class.
 - Third-party SDK objects such as `discord.Client` are used, never subclassed.
 - Each platform SDK and provider SDK is an optional extra. Install only the extras you use.
+- Inside each package, lower modules never import higher ones.
+- `uv run lint-imports` checks these import rules, with the contracts in `pyproject.toml`.
 
 ## Usage
 
-In the Discord channel set by `DISCORD_CHANNEL_ID`, type `/check`, a space and a link to a fight on warcraftlogs.com, then press Enter:
+In the Discord channel set by `DISCORD_CHANNEL_ID`, type `/check`, a space and a link to a fight on warcraftlogs.com (or a language's site, such as ru.warcraftlogs.com), then press Enter:
 
 ```
 /check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19
@@ -52,7 +54,7 @@ To get an analysis of every pull without typing `/check` each time, log the raid
 /watch https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za
 ```
 
-The bot replies that it is watching the report. Boss pulls already in the report are skipped, and trash pulls are never analyzed. Every boss pull added to the report from then on is analyzed and posted in the channel under a line with the boss, the pull number, kill or wipe, and the fight's link. The bot checks the report every 30 seconds, and a pull is analyzed once two checks in a row find it unchanged, so that a pull still being uploaded isn't analyzed half-done. The analysis is posted about a minute after the pull reaches Warcraft Logs, plus the time the analysis takes. A watched pull and a `/check` take turns like two checks. Each analyzed pull costs as much as a `/check`.
+The bot replies that it is watching the report. Boss pulls already in the report are skipped, and trash pulls are never analyzed. Every boss pull added to the report from then on is analyzed and posted in the channel under a line with the boss, the difficulty, the pull number (counted per boss and difficulty), kill or wipe, and the fight's link. The bot checks the report every 30 seconds, and a pull is analyzed once it has ended and two checks in a row find it unchanged, so that a pull still going or still being uploaded isn't analyzed half-done. If Discord refuses one pull's analysis, the bot logs it and keeps watching. The analysis is posted about a minute after the pull reaches Warcraft Logs, plus the time the analysis takes. A watched pull and a `/check` take turns like two checks. Each analyzed pull costs as much as a `/check`.
 
 Type `/stop` to stop watching. If a pull's analysis is running at that moment, it is cancelled. The bot watches one report at a time: `/watch` with another report stops watching the first. If the report can't be read for 10 minutes, or becomes private, the bot says in the channel that it stopped watching.
 
@@ -150,4 +152,5 @@ uv run --env-file .env wcl-fetch <report-code> [--fight N]
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
+uv run lint-imports
 ```

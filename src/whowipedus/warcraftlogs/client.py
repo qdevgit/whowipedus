@@ -9,6 +9,9 @@ from whowipedus.schemas.errors import RequestRejected
 
 TOKEN_URL = "https://www.warcraftlogs.com/oauth/token"
 API_URL = "https://www.warcraftlogs.com/api/v2/client"
+# What the GraphQL errors the user can act on say: the report doesn't exist ("This report does
+# not exist."), or it is private. Any other GraphQL error is an outage or a bug.
+REJECTED_ERRORS = ("does not exist", "private", "permission")
 
 
 async def fetch_token(http: httpx.AsyncClient, *, client_id: str, client_secret: str) -> str:
@@ -30,8 +33,10 @@ async def graphql(
 ) -> dict[str, Any]:
     """POST a GraphQL query and return its `data` object.
 
-    Warcraft Logs reports problems with the request itself (unknown or private report, bad
-    arguments) as GraphQL errors, so those raise RequestRejected with Warcraft Logs' message.
+    Warcraft Logs answers with GraphQL errors, and HTTP 200, both when the report doesn't
+    exist or is private and when something fails on its side. The first raise RequestRejected
+    with Warcraft Logs' message. The rest raise RuntimeError, which isn't shown to the user,
+    and which a watch tries again.
     """
     response = await http.post(
         API_URL,
@@ -41,7 +46,14 @@ async def graphql(
     response.raise_for_status()
     payload = response.json()
     if errors := payload.get("errors"):
-        messages = "; ".join(str(error.get("message", error)) for error in errors)
-        raise RequestRejected(f"Warcraft Logs: {messages}")
+        messages = [str(error.get("message", error)) for error in errors]
+        if all(_rejected(message) for message in messages):
+            raise RequestRejected(f"Warcraft Logs: {'; '.join(messages)}")
+        raise RuntimeError(f"Warcraft Logs GraphQL errors: {'; '.join(messages)}")
     data: dict[str, Any] = payload["data"]
     return data
+
+
+def _rejected(message: str) -> bool:
+    """Whether a GraphQL error is one the user can act on: see REJECTED_ERRORS."""
+    return any(phrase in message.lower() for phrase in REJECTED_ERRORS)

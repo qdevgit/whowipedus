@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("markdown_it")
 
-from whowipedus.channels.discord_markdown import to_discord
+from whowipedus.channels.discord.markdown import to_discord
 
 SUPPORTED = """\
 # Ula'tek

@@ -1,33 +1,53 @@
-"""Parse a Warcraft Logs fight link into a ReportRef, and build a fight's link."""
+"""Parse a Warcraft Logs link into a ReportRef or a report code, and build a fight's link."""
 
 import re
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.logs import ReportRef
 
-HOSTS = frozenset({"warcraftlogs.com", "www.warcraftlogs.com"})
+# warcraftlogs.com, www., or a language's two letters (ru., de., fr., cn., ...), which serve the
+# same reports. The Classic sites (classic., fresh., sod., vanilla.) use another API.
+HOST = re.compile(r"(?:(?:www|[a-z]{2})\.)?warcraftlogs\.com")
 REPORTS = "https://www.warcraftlogs.com/reports/"
 REPORT_PATH = re.compile(r"/reports/(?P<code>(?:a:)?[A-Za-z0-9]+)/?")
 EXPECTED = f"Expected a link like {REPORTS}<code>?fight=<id>."
+EXPECTED_REPORT = f"Expected a link like {REPORTS}<code>."
 
 
 def parse_fight_url(text: str) -> ReportRef:
-    """Parse a report link. `fight=<id>` may be in the query or the fragment.
+    """Parse a fight link. `fight=<id>` may be in the query or the fragment.
 
     No fight, or `fight=last`, means the last fight in the report. Discord's angle brackets
     around a link (which suppress its preview) are accepted.
     """
-    url = urlsplit(text.strip().strip("<>"))
-    path = REPORT_PATH.fullmatch(url.path)
-    if url.scheme not in ("http", "https") or url.hostname not in HOSTS or path is None:
-        raise RequestRejected(EXPECTED)
-    return ReportRef(code=path["code"], fight_id=_fight_id(url.query, url.fragment))
+    url = _split(text)
+    return ReportRef(code=_report_code(url, EXPECTED), fight_id=_fight_id(url.query, url.fragment))
+
+
+def parse_report_url(text: str) -> str:
+    """The code of the report a link points at. A fight in the link is ignored."""
+    return _report_code(_split(text), EXPECTED_REPORT)
 
 
 def fight_link(code: str, fight_id: int) -> str:
     """The link to one fight of a report, as parse_fight_url reads it."""
     return f"{REPORTS}{code}?fight={fight_id}"
+
+
+def _split(text: str) -> SplitResult:
+    return urlsplit(text.strip().strip("<>"))
+
+
+def _report_code(url: SplitResult, expected: str) -> str:
+    path = REPORT_PATH.fullmatch(url.path)
+    if (
+        url.scheme not in ("http", "https")
+        or not HOST.fullmatch(url.hostname or "")
+        or path is None
+    ):
+        raise RequestRejected(expected)
+    return path["code"]
 
 
 def _fight_id(query: str, fragment: str) -> int | None:

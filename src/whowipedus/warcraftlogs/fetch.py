@@ -3,7 +3,7 @@
 fetch_fight makes three kinds of request: the report (fights, actors, abilities, phase names),
 one query for all the fight's tables (players, deaths, damage and healing, interrupts,
 dispels), and four event streams (enemy casts, debuffs on players, player casts, damage taken).
-list_fights makes one small request, which a watch repeats. mapping.py turns the JSON into
+list_fights makes one small request, which a watch repeats. mapping turns the JSON into
 schemas.
 """
 
@@ -44,7 +44,7 @@ FIGHTS_QUERY = """
 query Fights($code: String!) {
   reportData {
     report(code: $code) {
-      fights(killType: Encounters) { id encounterID name kill endTime }
+      fights(killType: Encounters) { id encounterID name difficulty kill endTime }
     }
   }
 }
@@ -114,11 +114,11 @@ async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) ->
         "endTime": raw_fight["endTime"],
     }
     tables, enemy_casts, debuffs, casts, damage_taken = await asyncio.gather(
-        fetch_tables(http, token, span),
-        fetch_events(http, token, span, "Casts", "Enemies"),
-        fetch_events(http, token, span, "Debuffs", "Friendlies"),
-        fetch_events(http, token, span, "Casts", "Friendlies"),
-        fetch_events(http, token, span, "DamageTaken", "Friendlies"),
+        _fetch_tables(http, token, span),
+        _fetch_events(http, token, span, "Casts", "Enemies"),
+        _fetch_events(http, token, span, "Debuffs", "Friendlies"),
+        _fetch_events(http, token, span, "Casts", "Friendlies"),
+        _fetch_events(http, token, span, "DamageTaken", "Friendlies"),
     )
     return map_fight_data(
         ref.code,
@@ -140,13 +140,13 @@ async def list_fights(
     return map_fight_listing(report_or_reject(data, code)["fights"] or [])
 
 
-async def fetch_tables(http: httpx.AsyncClient, token: str, span: Mapping[str, object]) -> Json:
+async def _fetch_tables(http: httpx.AsyncClient, token: str, span: Mapping[str, object]) -> Json:
     """The fight's tables, keyed by their alias in TABLES_QUERY."""
     data = await graphql(http, token=token, query=TABLES_QUERY, variables=span)
     return report_or_reject(data, str(span["code"]))
 
 
-async def fetch_events(
+async def _fetch_events(
     http: httpx.AsyncClient,
     token: str,
     span: Mapping[str, object],

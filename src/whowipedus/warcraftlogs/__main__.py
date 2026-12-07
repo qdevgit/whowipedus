@@ -12,7 +12,7 @@ from whowipedus.schemas.logs import FightData, ReportRef
 from whowipedus.warcraftlogs.wiring import fight_fetcher, http_client, wcl_token
 
 
-def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="wcl-fetch",
         description="Fetch one fight and print it as JSON, exactly as the analyzers would get it.",
@@ -22,17 +22,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-async def fetch(ref: ReportRef, settings: Settings) -> FightData:
+async def _fetch(ref: ReportRef, settings: Settings) -> FightData:
     async with http_client() as http:
         fetch_fight = fight_fetcher(http, await wcl_token(http, settings))
         return await fetch_fight(ref)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    args = parse_args(argv)
+    args = _parse_args(argv)
     settings = load_settings()
     configure_logging(settings.log_file, settings.log_level)
-    data = asyncio.run(fetch(ReportRef(args.report, args.fight), settings))
+    data = asyncio.run(_fetch(ReportRef(args.report, args.fight), settings))
     print(json.dumps(asdict(data), ensure_ascii=False, indent=2))
 
 
