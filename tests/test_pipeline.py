@@ -37,6 +37,7 @@ FIGHT_DATA = FightData(
             last_hits=(),
         ),
     ),
+    later_deaths=(),
     damage_taken=(),
     enemy_casts=(),
     debuffs=(),

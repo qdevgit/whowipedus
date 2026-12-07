@@ -1,5 +1,6 @@
 from whowipedus.schemas.logs import (
     AbilityDamage,
+    BriefDeath,
     Cooldown,
     Death,
     Debuff,
@@ -214,7 +215,7 @@ def test_map_deaths_orders_by_time_and_keeps_only_players() -> None:
         {"id": 4, "name": "Wolf", "timestamp": at(110)},
     )
 
-    assert map_deaths(deaths, PLAYER_IDS, NAMES, START) == (
+    assert map_deaths(deaths, PLAYER_IDS, NAMES, START)[0] == (
         Death("Tank", 120.0, "Fire Pool", None, (), 0, ()),
         Death(
             "Лунарчак",
@@ -225,6 +226,30 @@ def test_map_deaths_orders_by_time_and_keeps_only_players() -> None:
             800,
             (Hit(130.0, "Big Swing", "Big Boss", 5000, 100, 500),),
         ),
+    )
+
+
+def test_map_deaths_keeps_the_recap_of_the_first_five_only() -> None:
+    deaths = table(
+        *(
+            {
+                "id": 1 + i % 3,
+                "name": f"Player {i}",
+                "timestamp": at(100 + i),
+                "killingBlow": {"name": "Big Swing"},
+                "events": [{"timestamp": at(100 + i), "type": "damage", "sourceID": 50}],
+            }
+            for i in reversed(range(7))
+        )
+    )
+
+    full, later = map_deaths(deaths, PLAYER_IDS, NAMES, START)
+
+    assert [death.player for death in full] == [f"Player {i}" for i in range(5)]
+    assert all(death.last_hits for death in full)
+    assert later == (
+        BriefDeath("Player 5", 105.0, "Big Swing"),
+        BriefDeath("Player 6", 106.0, "Big Swing"),
     )
 
 
@@ -386,7 +411,7 @@ def test_map_fight_data_puts_the_parts_together() -> None:
     assert data.report_code == "abc"
     assert data.fight.name == "Test Boss"
     assert [player.name for player in data.players] == ["Tank", "Healer", "Лунарчак"]
-    assert (data.deaths, data.damage_taken, data.interrupts) == ((), (), ())
+    assert (data.deaths, data.later_deaths, data.damage_taken) == ((), (), ())
 
 
 def test_each_cooldown_has_one_kind() -> None:

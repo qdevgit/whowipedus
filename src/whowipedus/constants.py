@@ -34,8 +34,10 @@ potions and healthstones are how many they used. cooldowns are the tracked coold
 used and when: raid (raid-wide defensives and healing), external (cast on another player), \
 personal (their own defensives, healthstones, health potions) and utility (battle res, \
 Bloodlust, movement). Cooldowns that are not listed were not used.
-- deaths: in time order, with the killing ability, overkill, the damage taken by ability and \
-the healing received in Warcraft Logs' death recap window, and the last hits.
+- deaths: the first deaths, in time order, with the killing ability, overkill, the damage taken \
+by ability and the healing received in Warcraft Logs' death recap window, and the last hits.
+- later_deaths: the deaths after those, with only who died, when and the killing ability. On a \
+wipe they mostly come once the fight is already lost, so look for its cause in deaths.
 - damage_taken: damage players took from each enemy ability, with every player's share and \
 hit count. Damage that only some players took is often avoidable.
 - enemy_casts: when each enemy cast each ability.

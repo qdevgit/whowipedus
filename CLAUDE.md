@@ -163,7 +163,7 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
 - What a fight includes:
   - phases and fight details;
   - players with role, spec, item level, DPS, HPS, active time, potions and healthstones, plus their cooldown use. Cooldowns come from the fixed list in `warcraftlogs/cooldowns.py`, matched by English ability name and grouped as raid, external, personal or utility. A pet's casts count for its owner;
-  - deaths with Warcraft Logs' death recap;
+  - the first five deaths (`FULL_RECAP_DEATHS` in `mapping/deaths.py`) with Warcraft Logs' death recap, and the later ones with only who died, when and from what. After five deaths a raid has almost always wiped, and the later recaps would be a large part of the prompt;
   - damage taken from each enemy ability, with every player's share;
   - enemy casts, and enemy debuffs on players;
   - interrupts and dispels;
