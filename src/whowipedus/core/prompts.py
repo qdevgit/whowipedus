@@ -8,19 +8,24 @@ from typing import Any
 from whowipedus.constants import (
     DEFAULT_QUESTION,
     PREVIOUS_PULLS_TEMPLATE,
+    REFERENCE_TEMPLATE,
     SYSTEM_PROMPT,
     USER_PROMPT_TEMPLATE,
 )
 from whowipedus.schemas.analysis import Prompt
 from whowipedus.schemas.logs import FightData
 from whowipedus.schemas.pulls import PullSummary
+from whowipedus.schemas.reference import ReferenceComparison
 
 # Earlier pulls are of the fight's own boss and difficulty, so these would only repeat it.
 SAME_FOR_EVERY_PULL = frozenset({"fight_id", "encounter_id", "boss", "difficulty"})
 
 
 def build_prompt(
-    data: FightData, question: str | None = None, previous: Sequence[PullSummary] = ()
+    data: FightData,
+    question: str | None = None,
+    previous: Sequence[PullSummary] = (),
+    reference: ReferenceComparison | None = None,
 ) -> Prompt:
     user = USER_PROMPT_TEMPLATE.format(
         question=question or DEFAULT_QUESTION, fight_json=compact_json(asdict(data))
@@ -31,6 +36,8 @@ def build_prompt(
             for pull in previous
         ]
         user += PREVIOUS_PULLS_TEMPLATE.format(pulls_json=compact_json(pulls))
+    if reference is not None:
+        user += REFERENCE_TEMPLATE.format(reference_json=compact_json(asdict(reference)))
     return Prompt(system=SYSTEM_PROMPT, user=user)
 
 

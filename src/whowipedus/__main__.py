@@ -32,15 +32,32 @@ from whowipedus.logging_config import configure_logging
 from whowipedus.schemas.analysis import AnalyzerName, FightAnalysis
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
-from whowipedus.schemas.ports import Analyze, FetchFight, HandleRequest, ListFights, WatchReport
-from whowipedus.warcraftlogs.wiring import fight_fetcher, fight_lister, http_client, wcl_token
+from whowipedus.schemas.ports import (
+    Analyze,
+    FetchFight,
+    FetchReference,
+    HandleRequest,
+    ListFights,
+    WatchReport,
+)
+from whowipedus.warcraftlogs.wiring import (
+    fight_fetcher,
+    fight_lister,
+    http_client,
+    reference_fetcher,
+    wcl_token,
+)
 
 log = logging.getLogger(__name__)
 
 
-def _analysis_handler(fetch: FetchFight, analyzers: dict[AnalyzerName, Analyze]) -> HandleRequest:
+def _analysis_handler(
+    fetch: FetchFight, fetch_reference: FetchReference, analyzers: dict[AnalyzerName, Analyze]
+) -> HandleRequest:
     """The HandleRequest port: core's use case with fetching and the analyzers bound."""
-    return partial(run_analysis, fetch_fight=fetch, analyzers=analyzers)
+    return partial(
+        run_analysis, fetch_fight=fetch, fetch_reference=fetch_reference, analyzers=analyzers
+    )
 
 
 def _report_watcher(list_fights: ListFights) -> WatchReport:
@@ -54,7 +71,9 @@ async def _serve(settings: Settings, analyzers: dict[AnalyzerName, Analyze]) -> 
         token = await wcl_token(http, settings)
         await run_channels(
             settings,
-            _analysis_handler(fight_fetcher(http, token), analyzers),
+            _analysis_handler(
+                fight_fetcher(http, token), reference_fetcher(http, token), analyzers
+            ),
             _report_watcher(fight_lister(http, token)),
             pull_stats,
         )
@@ -66,8 +85,11 @@ async def _check(
     """One analysis without any chat channel: steps 1 and 2."""
     log.info("check from the terminal: %r (question: %r)", request.fight_url, request.question)
     async with http_client() as http:
-        fetch = fight_fetcher(http, await wcl_token(http, settings))
-        return await _analysis_handler(fetch, analyzers)(request)
+        token = await wcl_token(http, settings)
+        handle = _analysis_handler(
+            fight_fetcher(http, token), reference_fetcher(http, token), analyzers
+        )
+        return await handle(request)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

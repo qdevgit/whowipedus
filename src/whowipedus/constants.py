@@ -1,12 +1,37 @@
-"""App-wide constants: the default analyzer, how a watch polls, and the fight-analysis prompt.
+"""App-wide constants: the default analyzer, how a watch polls, the reference kills, and the
+fight-analysis prompt.
 
 Imports only whowipedus.schemas. Used by core and the composition roots. Constants that belong
 to one adapter (API URLs, model ids, message limits) stay in that adapter's module.
 """
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 from whowipedus.schemas.analysis import AnalyzerName
+from whowipedus.schemas.logs import ReportRef
 
 DEFAULT_ANALYZER = AnalyzerName.CLAUDE_TERMINAL
+
+# Kills of a boss by other raids that each pull of it is compared with, by (encounter id,
+# difficulty). Public reports only. Two logs of the same kill add nothing: check that the
+# players differ. Each kill is fetched once while the bot runs, for about 15 points of the
+# Warcraft Logs API limit.
+REFERENCE_KILLS: Mapping[tuple[int, str], tuple[ReportRef, ...]] = MappingProxyType(
+    {
+        (3492, "Mythic"): (  # Ula'tek
+            ReportRef("CyxXfv9kQp7Mwbhm", 38),
+            ReportRef("RwAyXWNrGpfjqgbn", 16),
+            ReportRef("bXk3GpDznFdqBY1L", 19),
+        ),
+    }
+)
+# A pull is compared with each kill's first seconds up to the pull's duration and this margin,
+# since the same cast comes a few seconds earlier or later from one raid to the next.
+REFERENCE_MARGIN_SECONDS = 5.0
+# A player's hits per enemy cast count as far more than in the kills above this many times the
+# kills' highest: just above it is the noise of damage the whole raid takes.
+HIT_RATE_MARGIN = 1.25
 
 # A watched report is listed this often. A listing costs 1 point of Warcraft Logs' API limit
 # (1000 points an hour for a client), and fetching a fight about 15.
@@ -56,6 +81,16 @@ interrupted. dispels: debuffs players can dispel, how many were dispelled, and b
 pulls in the same raid, oldest first: pull number, kill, duration, how much of the encounter \
 was left, the last phase reached, the first deaths, the number of deaths, and how often \
 each dispellable debuff was applied and dispelled.
+- Reference, if given at the end: how this pull compares with kills of the same boss and \
+difficulty by other raids, with other players. Many bosses run on a fixed timeline, so a \
+kill's times match this pull's within a few seconds. window is how many seconds of each kill \
+were compared. unseen_enemy_casts are enemy abilities cast in this pull and in none of the \
+kills, and unseen_damage abilities that hit players here and no one in the kills: a raid that \
+handles the mechanics never sees them, so they usually punish a failed mechanic. \
+kill_windows has, for each kill, the raid cooldowns used and the deaths in the window. \
+hit_rates has the hits a player took from an ability for each enemy cast of it, in the kills \
+(median and max) and for this pull's players far above that max: they took avoidable damage. \
+dispels compares how much of each debuff the kills and this pull dispelled.
 
 How to analyze:
 - The end of a wipe is noise. Once two players have died in the fight's last 30 seconds, \
@@ -73,6 +108,10 @@ players took, deaths and big hits from abilities the raid should dodge or handle
 handled badly, interrupts and dispels that were missed. Name who failed each one and how \
 often. Bring up damage, healing, cooldowns, potions or inactivity only when they caused \
 the wipe.
+- With a reference, go by it rather than by guesses about the mechanics: don't call for \
+killing, stopping or avoiding something the kills don't, name the unseen casts and who \
+triggered them when the data shows it, and point out raid cooldowns the kills used at a time \
+this pull had none.
 - With earlier pulls, say when a failure repeats from them, such as the same player dying \
 first or the same ability killing the first players again.
 - Be specific: name players, abilities and times. Say when the data is not enough to tell, \
@@ -92,4 +131,5 @@ horizontal rules, or code block around the answer."""
 DEFAULT_QUESTION = "What went wrong in this fight?"
 
 USER_PROMPT_TEMPLATE = "{question}\n\nFight data (JSON):\n{fight_json}"
+REFERENCE_TEMPLATE = "\n\nReference kills of this boss (JSON):\n{reference_json}"
 PREVIOUS_PULLS_TEMPLATE = "\n\nEarlier pulls of this boss, oldest first (JSON):\n{pulls_json}"

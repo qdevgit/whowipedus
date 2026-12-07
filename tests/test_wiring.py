@@ -8,40 +8,41 @@ from whowipedus.analyzers.wiring import build_analyzers, logged_analyzer
 from whowipedus.config import Settings
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 from whowipedus.schemas.logs import Fight, FightData, FightListing, ReportRef
-from whowipedus.warcraftlogs.wiring import logged_fetch, logged_lister
+from whowipedus.warcraftlogs.wiring import kept_kills, logged_fetch, logged_lister
 
 SETTINGS = Settings(wcl_client_id="id", wcl_client_secret="secret")
+DATA = FightData(
+    report_code="abc",
+    fight=Fight(
+        id=1,
+        encounter_id=2,
+        name="Test Boss",
+        zone=None,
+        difficulty="Mythic",
+        size=20,
+        kill=False,
+        duration=1.0,
+        boss_hp_left=50.0,
+        fight_left=50.0,
+        average_item_level=None,
+        phases=(),
+    ),
+    players=(),
+    deaths=(),
+    later_deaths=(),
+    damage_taken=(),
+    enemy_casts=(),
+    debuffs=(),
+    interrupts=(),
+    dispels=(),
+    damage_to_enemies=(),
+)
 
 
 async def test_logged_fetch_returns_the_data_and_logs_a_summary(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    data = FightData(
-        report_code="abc",
-        fight=Fight(
-            id=1,
-            encounter_id=2,
-            name="Test Boss",
-            zone=None,
-            difficulty="Mythic",
-            size=20,
-            kill=False,
-            duration=1.0,
-            boss_hp_left=50.0,
-            fight_left=50.0,
-            average_item_level=None,
-            phases=(),
-        ),
-        players=(),
-        deaths=(),
-        later_deaths=(),
-        damage_taken=(),
-        enemy_casts=(),
-        debuffs=(),
-        interrupts=(),
-        dispels=(),
-        damage_to_enemies=(),
-    )
+    data = DATA
 
     async def fetch(ref: ReportRef) -> FightData:
         return data
@@ -141,3 +142,28 @@ def test_build_analyzers_needs_claude_code(tmp_path: Path, monkeypatch: pytest.M
 
     with pytest.raises(SystemExit, match="needs Claude Code"):
         build_analyzers(SETTINGS)
+
+
+async def test_kept_kills_fetches_each_kill_once_and_leaves_out_one_that_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fetched: list[ReportRef] = []
+
+    async def fetch(ref: ReportRef) -> FightData:
+        fetched.append(ref)
+        if ref.code == "private":
+            raise RuntimeError("Warcraft Logs is down")
+        return DATA
+
+    fetch_kill = kept_kills(fetch)
+    kill, private = ReportRef("abc", 1), ReportRef("private", 2)
+
+    with caplog.at_level(logging.INFO):
+        assert await fetch_kill(kill) is DATA
+        assert await fetch_kill(kill) is DATA
+        assert await fetch_kill(private) is None
+        assert await fetch_kill(private) is None
+
+    assert fetched == [kill, private, private]  # a failed kill is tried again
+    assert "Fetched reference kill abc fight 1 (Test Boss)" in caplog.text
+    assert "Could not fetch reference kill private fight 2" in caplog.text
