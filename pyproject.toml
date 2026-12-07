@@ -242,11 +242,11 @@ id = "core"
 name = "core: use cases > what they use"
 type = "layers"
 containers = ["whowipedus.core"]
-layers = ["pipeline | watch", "prompts | fight_url"]
+layers = ["pipeline | watch", "prompts | fight_url | pulls"]
 
 [[tool.importlinter.contracts]]
 id = "schemas"
 name = "schemas: ports > records"
 type = "layers"
 containers = ["whowipedus.schemas"]
-layers = ["ports", "watch | commands", "logs | analysis", "errors"]
+layers = ["ports", "watch | commands", "analysis", "pulls", "logs", "errors"]

@@ -1,4 +1,4 @@
-"""Parse a Warcraft Logs link into a ReportRef or a report code, and build a fight's link."""
+"""Parse a Warcraft Logs link into a ReportRef or a report code, and build a fight's links."""
 
 import re
 from urllib.parse import SplitResult, parse_qs, urlsplit
@@ -33,6 +33,11 @@ def parse_report_url(text: str) -> str:
 def fight_link(code: str, fight_id: int) -> str:
     """The link to one fight of a report, as parse_fight_url reads it."""
     return f"{REPORTS}{code}?fight={fight_id}"
+
+
+def deaths_link(code: str, fight_id: int) -> str:
+    """The link to the deaths of one fight of a report."""
+    return f"{fight_link(code, fight_id)}&type=deaths"
 
 
 def _split(text: str) -> SplitResult:

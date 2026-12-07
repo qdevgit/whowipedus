@@ -5,7 +5,8 @@ from whowipedus.core.pipeline import run_analysis
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
-from whowipedus.schemas.logs import Death, Fight, FightData, ReportRef
+from whowipedus.schemas.logs import BriefDeath, Death, Fight, FightData, ReportRef
+from whowipedus.schemas.pulls import PullSummary
 
 URL = "https://www.warcraftlogs.com/reports/abc123?fight=7"
 
@@ -63,13 +64,60 @@ async def echo_analyze(prompt: Prompt) -> AnalysisResult:
 async def test_sends_question_and_fight_data_to_the_default_analyzer() -> None:
     request = AnalyzeRequest(fight_url=URL, question="Why did Tankadin die?")
 
-    result = await run_analysis(
+    analysis = await run_analysis(
         request, fetch_fight=fake_fetch, analyzers={DEFAULT_ANALYZER: echo_analyze}
     )
 
-    assert result.text.startswith("Why did Tankadin die?")
-    assert "Big Swing" in result.text
-    assert "Лунарчак" in result.text  # not escaped to \\u codes, which cost far more tokens
+    text = analysis.result.text
+    assert text.startswith("Why did Tankadin die?")
+    assert "Big Swing" in text
+    assert "Лунарчак" in text  # not escaped to \\u codes, which cost far more tokens
+    assert "Earlier pulls" not in text
+
+
+async def test_returns_the_fight_links_and_its_summary() -> None:
+    request = AnalyzeRequest(fight_url=URL, pull=4)
+
+    analysis = await run_analysis(
+        request, fetch_fight=fake_fetch, analyzers={DEFAULT_ANALYZER: echo_analyze}
+    )
+
+    assert analysis.url == URL
+    assert analysis.deaths_url == URL + "&type=deaths"
+    assert (analysis.pull.fight_id, analysis.pull.pull, analysis.pull.deaths) == (7, 4, 1)
+    assert analysis.pull.first_deaths == (BriefDeath("Лунарчак", 120.0, "Big Swing"),)
+
+
+def earlier(fight_id: int, encounter_id: int, player: str) -> PullSummary:
+    return PullSummary(
+        fight_id=fight_id,
+        encounter_id=encounter_id,
+        boss="Some Boss",
+        difficulty="Mythic",
+        pull=fight_id,
+        kill=False,
+        duration=90.0,
+        fight_left=55.0,
+        phase=None,
+        first_deaths=(BriefDeath(player, 30.0, "Fire Pool"),),
+        deaths=1,
+    )
+
+
+async def test_sends_the_earlier_pulls_of_the_same_boss_only() -> None:
+    previous = (earlier(3, 1, "Первыйумер"), earlier(5, 2, "Другойбосс"))
+    request = AnalyzeRequest(fight_url=URL, previous=previous)
+
+    analysis = await run_analysis(
+        request, fetch_fight=fake_fetch, analyzers={DEFAULT_ANALYZER: echo_analyze}
+    )
+
+    _, pulls = analysis.result.text.split("Earlier pulls of this boss, oldest first (JSON):\n")
+    assert pulls == (
+        '[{"pull":3,"kill":false,"duration":90.0,"fight_left":55.0,"phase":null,'
+        '"first_deaths":[{"player":"Первыйумер","time":30.0,"killing_ability":"Fire Pool"}],'
+        '"deaths":1}]'
+    )
 
 
 async def test_rejects_unconfigured_analyzer_before_fetching() -> None:

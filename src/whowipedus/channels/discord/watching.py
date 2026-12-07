@@ -1,4 +1,5 @@
-"""/watch and /stop: follow one report at a time, and post each new pull's analysis."""
+"""/watch, /stop and /stats: follow one report at a time, post each new pull's analysis, and
+keep a summary of each for the next pulls and for statistics."""
 
 import asyncio
 import logging
@@ -6,16 +7,22 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from functools import partial
 from typing import Any
 
-from whowipedus.channels.discord.markdown import escape
-from whowipedus.channels.discord.replies import reply
+from whowipedus.channels.discord.replies import (
+    analysis_title,
+    discord_text,
+    reply,
+    title,
+)
 from whowipedus.channels.discord.turns import Turns, in_turn, quiet
 from whowipedus.schemas.commands import AnalyzeRequest, WatchRequest
 from whowipedus.schemas.errors import RequestRejected
-from whowipedus.schemas.ports import HandleRequest, WatchReport
+from whowipedus.schemas.ports import HandleRequest, PullStats, WatchReport
+from whowipedus.schemas.pulls import PullSummary
 from whowipedus.schemas.watch import NewFight, WatchStarted
 
 WATCH_ERROR = "Не получилось открыть отчёт. Подробности в логе бота."
 NOT_WATCHING = "Сейчас ни один отчёт не отслеживается."
+NO_STATS = "Статистики пока нет: она копится по пуллам, которые разбирает /watch."
 
 # Posts text in the channel.
 type Post = Callable[[str], Awaitable[None]]
@@ -24,6 +31,9 @@ type Post = Callable[[str], Awaitable[None]]
 type Follow = Callable[[str, AsyncIterator[NewFight]], Coroutine[Any, Any, None]]
 # The watched report's code and the task that follows it. It holds one watch at most.
 type Watching = dict[str, asyncio.Task[None]]
+# The summaries of each watched report's analyzed pulls, by its code, the report watched last
+# last. They outlive the watch, so /stats works after /stop and a new /watch of the report goes on.
+type Histories = dict[str, list[PullSummary]]
 
 log = logging.getLogger(__name__)
 
@@ -77,10 +87,17 @@ async def follow(
     handle: HandleRequest,
     turns: Turns,
     post: Post,
+    histories: Histories,
 ) -> None:
     """Analyze and post each new pull of the watched report, one at a time like a /check,
     until cancelled. A pull that can't be posted is logged, and watching goes on. When watching
-    fails, say in the channel that it stopped."""
+    fails, say in the channel that it stopped.
+
+    Each analyzed pull's summary is added to the report's history, and the history goes with
+    the next pull's request.
+    """
+    pulls = histories.pop(code, [])
+    histories[code] = pulls  # the report watched last comes last, for /stats
     try:
         async for new in fights:
             log.info(
@@ -90,10 +107,16 @@ async def follow(
                 new.pull,
                 new.fight.id,
             )
-            request = AnalyzeRequest(fight_url=new.url)
-            text = await in_turn(turns, partial(reply, handle, request), start=quiet, wait=quiet)
+            request = AnalyzeRequest(fight_url=new.url, pull=new.pull, previous=tuple(pulls))
+            work = partial(reply, handle, request)
+            text, analysis = await in_turn(turns, work, start=quiet, wait=quiet)
+            if analysis is None:
+                heading = fight_title(new)
+            else:
+                pulls.append(analysis.pull)
+                heading = analysis_title(analysis)
             try:
-                await post(f"{fight_title(new)}\n\n{text}")
+                await post(f"{heading}\n\n{text}")
             except Exception:
                 log.exception(
                     "Could not post fight %d of report %s; still watching", new.fight.id, code
@@ -126,9 +149,14 @@ def _watch_notice(started: WatchStarted, previous: str | None) -> str:
 
 
 def fight_title(new: NewFight) -> str:
-    """The line above a watched pull's analysis: the boss, the difficulty, the pull, the outcome
-    and the link. The angle brackets keep Discord from showing a preview of the link."""
+    """The line above a watched pull whose analysis failed: what the report's listing tells."""
     fight = new.fight
-    difficulty = "" if fight.difficulty is None else f" ({fight.difficulty})"
-    outcome = "" if fight.kill is None else ", кил" if fight.kill else ", вайп"
-    return f"**{escape(fight.name)}**{difficulty}, пулл {new.pull}{outcome}: <{new.url}>"
+    return title(fight.name, fight.difficulty, new.pull, fight.kill, None, new.url)
+
+
+def stats_text(stats: PullStats, histories: Histories) -> str:
+    """The reply to /stats: statistics over the pulls of the report watched last."""
+    if not histories:
+        return NO_STATS
+    code, pulls = next(reversed(histories.items()))
+    return discord_text(stats(code, tuple(pulls)))
