@@ -42,6 +42,12 @@ In the Discord channel set by `DISCORD_CHANNEL_ID`, type `/check`, a space and a
 /check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19
 ```
 
+To ask something specific, add the optional `question` option after the link: press Tab, or pick `question` in the list above the message box, then type the question in Russian or English, up to 300 characters:
+
+```
+/check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19 question:почему лёг танк на 2:30?
+```
+
 You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, deaths with their death recap, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message. Before posting, the bot checks the Markdown and converts what Discord can't show: tables become code blocks, and level 4–6 headings become bold lines. If an answer is ever longer than one message, it's split into several.
 
 Only one `/check` runs at a time. If you run it while another one is running, the bot says so in the channel and starts yours as soon as the earlier one finishes. Several waiting checks run in the order they were sent.
@@ -132,7 +138,7 @@ Logs go to the console and to `whowipedus.log` in the directory you start from (
 
 At the default level, `INFO`, the log has everything that passes through Discord and the analyzer:
 
-- every `/check`, `/watch` and `/stop`: who ran it, in which channel, and the link;
+- every `/check`, `/watch` and `/stop`: who ran it, in which channel, the link and the question;
 - every new boss pull a watch finds, and when a watch stops;
 - every reply the bot posts, in full, including private hints and rejected links;
 - the full prompt sent to the analyzer, including the fight data, and its full answer;

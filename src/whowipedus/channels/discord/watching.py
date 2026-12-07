@@ -9,7 +9,7 @@ from typing import Any
 from whowipedus.channels.discord.markdown import escape
 from whowipedus.channels.discord.replies import reply
 from whowipedus.channels.discord.turns import Turns, in_turn, quiet
-from whowipedus.schemas.commands import WatchRequest
+from whowipedus.schemas.commands import AnalyzeRequest, WatchRequest
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.ports import HandleRequest, WatchReport
 from whowipedus.schemas.watch import NewFight, WatchStarted
@@ -90,7 +90,8 @@ async def follow(
                 new.pull,
                 new.fight.id,
             )
-            text = await in_turn(turns, partial(reply, handle, new.url), start=quiet, wait=quiet)
+            request = AnalyzeRequest(fight_url=new.url)
+            text = await in_turn(turns, partial(reply, handle, request), start=quiet, wait=quiet)
             try:
                 await post(f"{fight_title(new)}\n\n{text}")
             except Exception:

@@ -27,7 +27,7 @@ Add dependencies only with uv so `uv.lock` stays in sync: `uv add <pkg>` for the
 Hexagonal, functional, data-oriented. One request flows like this:
 
 ```
-channels/discord.run            `/check url:<link>` in the configured channel -> AnalyzeRequest
+channels/discord.run            `/check url:<link> [question:<text>]` in the channel -> AnalyzeRequest
   HandleRequest port            = core.pipeline.run_analysis, with fetch_fight and analyzers bound
     core.fight_url              link -> ReportRef (code, fight id)
     FetchFight port             = warcraftlogs.fetch.fetch_fight            -> FightData

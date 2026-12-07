@@ -17,8 +17,11 @@ from whowipedus.channels.discord.watching import (
     start_watch,
     stop_watching,
 )
+from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.ports import HandleRequest, WatchReport
 
+# Discord allows up to 6000 characters in an option; a question needs a sentence or two.
+QUESTION_LIMIT = 300
 WAIT_NOTICE = "⏳ Another analysis is running. This one will start as soon as it finishes."
 
 log = logging.getLogger(__name__)
@@ -35,11 +38,23 @@ async def run(handle: HandleRequest, watch: WatchReport, *, token: str, channel_
     watching: Watching = {}
 
     @tree.command(name="check", description="Find what went wrong in a Warcraft Logs fight")
-    @app_commands.describe(url="Link to the fight on warcraftlogs.com")
-    async def check(interaction: discord.Interaction, url: str) -> None:
+    @app_commands.describe(
+        url="Link to the fight on warcraftlogs.com",
+        question="What to ask about the fight (default: what went wrong)",
+    )
+    async def check(
+        interaction: discord.Interaction,
+        url: str,
+        question: app_commands.Range[str, 1, QUESTION_LIMIT] | None = None,
+    ) -> None:
         user = interaction.user
         log.info(
-            "/check from %s (id %d) in channel %s: %r", user, user.id, interaction.channel_id, url
+            "/check from %s (id %d) in channel %s: %r (question: %r)",
+            user,
+            user.id,
+            interaction.channel_id,
+            url,
+            question,
         )
         if await _elsewhere(interaction, channel_id, "check"):
             return
@@ -54,7 +69,7 @@ async def run(handle: HandleRequest, watch: WatchReport, *, token: str, channel_
 
         async def work() -> str:
             log.info("Running /check from %s after waiting %.0f s", user, time.monotonic() - asked)
-            return await reply(handle, url)
+            return await reply(handle, AnalyzeRequest(fight_url=url, question=question))
 
         text = await in_turn(turns, work, start=start, wait=wait)
         chunks = message_chunks(text)

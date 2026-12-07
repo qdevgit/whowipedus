@@ -109,11 +109,14 @@ def test_split_closes_and_reopens_a_code_block_in_a_quote_or_list_item(
     assert all(chunk.endswith(f"\n{indent}```") for chunk in chunks[:-1])
 
 
-async def test_reply_posts_the_analysis() -> None:
+async def test_reply_posts_the_analysis_of_the_question_asked() -> None:
     async def handle(request: AnalyzeRequest) -> AnalysisResult:
-        return AnalysisResult(analyzer=AnalyzerName.CLAUDE, model="m", text=request.fight_url)
+        text = f"{request.fight_url}: {request.question}"
+        return AnalysisResult(analyzer=AnalyzerName.CLAUDE, model="m", text=text)
 
-    assert await reply(handle, "link") == "link"
+    request = AnalyzeRequest(fight_url="link", question="почему лёг танк?")
+
+    assert await reply(handle, request) == "link: почему лёг танк?"
 
 
 async def test_reply_shows_rejection_messages_but_hides_other_errors() -> None:
@@ -123,8 +126,10 @@ async def test_reply_shows_rejection_messages_but_hides_other_errors() -> None:
     async def broken(request: AnalyzeRequest) -> AnalysisResult:
         raise RuntimeError("secret internals")
 
-    assert await reply(rejected, "link") == "Report abc123 was not found, or it is private."
-    assert await reply(broken, "link") == GENERIC_ERROR
+    request = AnalyzeRequest(fight_url="link")
+
+    assert await reply(rejected, request) == "Report abc123 was not found, or it is private."
+    assert await reply(broken, request) == GENERIC_ERROR
 
 
 async def test_reply_logs_a_rejection(caplog: pytest.LogCaptureFixture) -> None:
@@ -132,7 +137,7 @@ async def test_reply_logs_a_rejection(caplog: pytest.LogCaptureFixture) -> None:
         raise RequestRejected("Expected a link like ...")
 
     with caplog.at_level(logging.INFO):
-        await reply(rejected, "not a link")
+        await reply(rejected, AnalyzeRequest(fight_url="not a link"))
 
     assert "Rejected 'not a link': Expected a link like ..." in caplog.text
 

@@ -3,7 +3,8 @@
 Serves three slash commands in one configured channel. They are registered on that channel's
 server only, so they are available as soon as the bot starts.
 
-- `/check url:<fight link>` analyzes one fight.
+- `/check url:<fight link> [question:<text>]` analyzes one fight, answering the question if
+  one is given.
 - `/watch url:<report link>` watches a report: each boss pull added to it from then on is
   analyzed and posted in the channel. Pulls already in the report are skipped. One report is
   watched at a time, so watching another one stops the first.

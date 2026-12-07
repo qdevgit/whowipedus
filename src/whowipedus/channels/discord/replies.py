@@ -16,15 +16,15 @@ EMPTY_REPLY = "The analyzer returned an empty reply."
 log = logging.getLogger(__name__)
 
 
-async def reply(handle: HandleRequest, url: str) -> str:
+async def reply(handle: HandleRequest, request: AnalyzeRequest) -> str:
     """Run the request and turn its outcome into the text to post."""
     try:
-        result = await handle(AnalyzeRequest(fight_url=url))
+        result = await handle(request)
     except RequestRejected as error:
-        log.info("Rejected %r: %s", url, error)
+        log.info("Rejected %r: %s", request.fight_url, error)
         return str(error)
     except Exception:
-        log.exception("Analysis failed for %s", url)
+        log.exception("Analysis failed for %s", request.fight_url)
         return GENERIC_ERROR
     return _discord_text(result.text) or EMPTY_REPLY
 
