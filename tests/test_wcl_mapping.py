@@ -6,6 +6,7 @@ from whowipedus.schemas.logs import (
     Dispel,
     EnemyCasts,
     Fight,
+    FightListing,
     Hit,
     Interrupt,
     NamedAmount,
@@ -28,6 +29,7 @@ from whowipedus.warcraftlogs.mapping import (
     map_enemy_casts,
     map_fight,
     map_fight_data,
+    map_fight_listing,
     map_interrupts,
     map_players,
 )
@@ -98,6 +100,18 @@ def test_map_fight_names_difficulty_and_phases_and_counts_from_the_pull() -> Non
         fight_left=39.6,
         average_item_level=334.5,
         phases=(Phase("Stage One", 0.0, False), Phase("Phase 2", 174.1, False)),
+    )
+
+
+def test_map_fight_listing_keeps_what_tells_new_and_finished_pulls_apart() -> None:
+    raw = [
+        {"id": 7, "encounterID": 1001, "name": "Test Boss", "kill": False, "endTime": 1_300_500},
+        {"id": 8, "encounterID": 1001, "name": "Test Boss", "endTime": 1_500_000.5},
+    ]
+
+    assert map_fight_listing(raw) == (
+        FightListing(id=7, encounter_id=1001, name="Test Boss", kill=False, end=1300.5),
+        FightListing(id=8, encounter_id=1001, name="Test Boss", kill=None, end=1500.0005),
     )
 
 

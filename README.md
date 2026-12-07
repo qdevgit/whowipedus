@@ -12,7 +12,8 @@ src/whowipedus/
 ├── config.py        Settings from environment variables
 ├── constants.py     default analyzer and the fight-analysis prompt
 ├── schemas/         shared frozen dataclasses, ports (callable types) and RequestRejected
-├── core/            pure use-case logic: parse link → fetch fight → build prompt → analyze
+├── core/            pure use-case logic: parse link → fetch fight → build prompt → analyze;
+│                    and watching a report for new boss pulls
 ├── channels/        driving adapters, one module per chat platform: discord, telegram
 ├── analyzers/       driven adapters, one module per AI provider: claude_terminal, claude, gemini, openai
 └── warcraftlogs/    Warcraft Logs v2 GraphQL fetcher; also runs on its own as `wcl-fetch`
@@ -43,6 +44,18 @@ You don't type `url:`. Discord puts the link in the command's `url` option and s
 
 Only one `/check` runs at a time. If you run it while another one is running, the bot says so in the channel and starts yours as soon as the earlier one finishes. Several waiting checks run in the order they were sent.
 
+### Watching a report during a raid
+
+To get an analysis of every pull without typing `/check` each time, log the raid with Warcraft Logs' live logging and give the bot the report's link:
+
+```
+/watch https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za
+```
+
+The bot replies that it is watching the report. Boss pulls already in the report are skipped, and trash pulls are never analyzed. Every boss pull added to the report from then on is analyzed and posted in the channel under a line with the boss, the pull number, kill or wipe, and the fight's link. The bot checks the report every 30 seconds, and a pull is analyzed once two checks in a row find it unchanged, so that a pull still being uploaded isn't analyzed half-done. The analysis is posted about a minute after the pull reaches Warcraft Logs, plus the time the analysis takes. A watched pull and a `/check` take turns like two checks. Each analyzed pull costs as much as a `/check`.
+
+Type `/stop` to stop watching. If a pull's analysis is running at that moment, it is cancelled. The bot watches one report at a time: `/watch` with another report stops watching the first. If the report can't be read for 10 minutes, or becomes private, the bot says in the channel that it stopped watching.
+
 The cooldowns Claude checks (raid cooldowns, externals, personal defensives, healthstones and health potions, battle res and Bloodlust) are a fixed list of English ability names in [`cooldowns.py`](src/whowipedus/warcraftlogs/cooldowns.py). Add abilities there, and the new health potions each expansion. A link without `fight=` means the last fight in the report.
 
 To check fetching and analysis without Discord, run one fight from the terminal. It prints the same analysis the bot would post:
@@ -69,7 +82,7 @@ The default analyzer, `claude_terminal`, runs the Claude Code CLI on the machine
 
 Each check uses Claude Opus 5.5 at medium effort, with prompt caching off, whatever model you pick in Claude Code itself. That costs about $0.14 at API prices and takes about 25 seconds. On fights we tested, the answers matched Claude Code's default settings, which cost about $0.37 and took 85 seconds. `MODEL` and `EFFORT` in `src/whowipedus/analyzers/claude_terminal.py` set this.
 
-A Claude Code login is for its owner's own use, so only you should run `/check`: step 7 below sets that up. For other people to run `/check`, the project needs API access from your organization and the `claude` analyzer, which is not implemented yet.
+A Claude Code login is for its owner's own use, so only you should run `/check` and `/watch`: step 7 below sets that up. For other people to run them, the project needs API access from your organization and the `claude` analyzer, which is not implemented yet.
 
 ### Discord bot
 
@@ -91,12 +104,12 @@ The bot only uses a slash command, so it needs no privileged intents and only tw
 5. **Choose the channel.** Pick or create the text channel where `/check` will work, for example `#wipes`.
    - If the channel is private, add the bot to it: **Edit Channel → Permissions**, add the bot, and allow **View Channel** and **Send Messages**.
    - Copy the channel's ID: turn on **User Settings → Advanced → Developer Mode**, then right-click the channel and choose **Copy Channel ID**. Put it in `.env` as `DISCORD_CHANNEL_ID`.
-6. **Start the bot** with `uv run --env-file .env whowipedus`. The bot goes online and registers `/check` on the channel's server. The command is available right away; if you don't see it, restart the Discord app.
-7. **Allow only yourself to run `/check`.** In Discord, open **Server Settings → Integrations** and click **Manage** next to the bot. Deny `@everyone` and allow yourself. You can also deny **All Channels** and allow only the `/check` channel. Members with the **Administrator** permission can run every command whatever this page says, so keep them in mind too.
+6. **Start the bot** with `uv run --env-file .env whowipedus`. The bot goes online and registers `/check`, `/watch` and `/stop` on the channel's server. The commands are available right away; if you don't see them, restart the Discord app.
+7. **Allow only yourself to run the bot's commands.** In Discord, open **Server Settings → Integrations** and click **Manage** next to the bot. Deny `@everyone` and allow yourself: that covers all three commands. You can also deny **All Channels** and allow only the bot's channel. Members with the **Administrator** permission can run every command whatever this page says, so keep them in mind too.
 8. **Try it.** In the channel, type `/check`, a space and a fight link, for example `/check https://www.warcraftlogs.com/reports/<code>?fight=<N>`, then press Enter.
    - The bot shows that it is thinking, and posts the analysis after about a minute.
    - A long analysis comes as several messages, because Discord allows 2000 characters per message.
-   - `/check` in any other channel gets a private reply that points to the right one.
+   - `/check`, `/watch` or `/stop` in any other channel gets a private reply that points to the right one.
 
 #### If something goes wrong
 
@@ -107,7 +120,7 @@ The bot only uses a slash command, so it needs no privileged intents and only tw
 | `DISCORD_CHANNEL_ID must be the numeric ID of the channel where /check works.` | Copy the ID again with Developer Mode (step 5). It's a long number, not the channel's name. |
 | `DISCORD_CHANNEL_ID must be a channel on a server, not a DM.` | Use the ID of a channel on your server. |
 | `Missing Access` or `Unknown Channel` at start | The bot isn't in the server, or can't see the channel. Redo step 4, check the channel ID, and for a private channel add the bot to it (step 5). |
-| `/check` doesn't appear | Check that the bot started without errors and that the link in step 4 had `applications.commands` (open it again if not). Check that **Integrations** allows you (step 7). Then restart the Discord app. |
+| `/check`, `/watch` or `/stop` doesn't appear | Check that the bot started without errors and that the link in step 4 had `applications.commands` (open it again if not). Check that **Integrations** allows you (step 7). Then restart the Discord app. |
 | "The application did not respond" | The bot isn't running. Check its console or `whowipedus.log`. |
 | "Something went wrong while analyzing this fight." | The analysis failed. `whowipedus.log` has the details, and `whowipedus check <link>` in a terminal shows the error directly. |
 
@@ -117,7 +130,8 @@ Logs go to the console and to `whowipedus.log` in the directory you start from (
 
 At the default level, `INFO`, the log has everything that passes through Discord and the analyzer:
 
-- every `/check`: who ran it, in which channel, and the link;
+- every `/check`, `/watch` and `/stop`: who ran it, in which channel, and the link;
+- every new boss pull a watch finds, and when a watch stops;
 - every reply the bot posts, in full, including private hints and rejected links;
 - the full prompt sent to the analyzer, including the fight data, and its full answer;
 - what each Claude Code run used: time, turns, tokens per model, and its cost estimate. On a Claude Code login, the cost is an API-price estimate, not a bill.

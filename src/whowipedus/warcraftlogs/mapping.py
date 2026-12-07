@@ -18,6 +18,7 @@ from whowipedus.schemas.logs import (
     EnemyCasts,
     Fight,
     FightData,
+    FightListing,
     Hit,
     Interrupt,
     NamedAmount,
@@ -87,6 +88,20 @@ def map_fight(raw: Json, report: Json) -> Fight:
         fight_left=raw.get("fightPercentage"),
         average_item_level=rounded(raw.get("averageItemLevel")),
         phases=map_phases(raw, report.get("phases") or []),
+    )
+
+
+def map_fight_listing(fights: Iterable[Json]) -> tuple[FightListing, ...]:
+    """The report's boss pulls, from FIGHTS_QUERY."""
+    return tuple(
+        FightListing(
+            id=raw["id"],
+            encounter_id=raw["encounterID"],
+            name=raw["name"],
+            kill=raw.get("kill"),
+            end=raw["endTime"] / 1000,
+        )
+        for raw in fights
     )
 
 
