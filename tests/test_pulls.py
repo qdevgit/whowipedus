@@ -1,8 +1,8 @@
 from dataclasses import replace
 
 from whowipedus.core.pulls import pull_stats, same_boss, summarize_pull
-from whowipedus.schemas.logs import BriefDeath, Death, Fight, FightData, Phase
-from whowipedus.schemas.pulls import PullSummary
+from whowipedus.schemas.logs import BriefDeath, Death, Dispel, Fight, FightData, NamedAmount, Phase
+from whowipedus.schemas.pulls import DispelCount, PullSummary
 
 FIGHT = Fight(
     id=7,
@@ -34,7 +34,7 @@ DATA = FightData(
     enemy_casts=(),
     debuffs=(),
     interrupts=(),
-    dispels=(),
+    dispels=(Dispel("Poisonous Bite", 10, 4, (NamedAmount("Healer", 4),)),),
     damage_to_enemies=(),
 )
 
@@ -47,6 +47,7 @@ def summary(
     difficulty: str | None = "Mythic",
     kill: bool | None = False,
     left: float | None = 50.0,
+    dispels: tuple[DispelCount, ...] = (),
 ) -> PullSummary:
     return PullSummary(
         fight_id=fight_id,
@@ -62,6 +63,7 @@ def summary(
             BriefDeath(player, 10.0 + i, "Big Swing") for i, player in enumerate(firsts)
         ),
         deaths=len(firsts),
+        dispels=dispels,
     )
 
 
@@ -78,6 +80,7 @@ def test_summarize_pull_keeps_the_outcome_and_the_first_deaths() -> None:
         phase="Stage Two",
         first_deaths=(BriefDeath("Лунарчак", 120.0, "Big Swing"), BriefDeath("Tank", 130.0, None)),
         deaths=3,
+        dispels=(DispelCount("Poisonous Bite", 10, 4),),
     )
 
 
@@ -114,9 +117,15 @@ def test_same_boss_keeps_the_last_ten_pulls_of_the_boss_on_its_difficulty() -> N
 
 def test_pull_stats_count_bosses_and_who_dies_first() -> None:
     pulls = [
-        summary(1, "Вася", "Петя", left=60.0),
-        summary(2, "Вася", "Коля", left=12.5),
-        summary(3, "Петя", "Вася"),
+        summary(1, "Вася", "Петя", left=60.0, dispels=(DispelCount("Poisonous Bite", 10, 4),)),
+        summary(
+            2,
+            "Вася",
+            "Коля",
+            left=12.5,
+            dispels=(DispelCount("Hobbled", 2, 1), DispelCount("Poisonous Bite", 15, 1)),
+        ),
+        summary(3, "Петя", "Вася", dispels=(DispelCount("Acidic Burst", 0, 1),)),
         summary(4, boss="Other Boss", encounter_id=2, difficulty=None, kill=True, left=0.0),
     ]
 
@@ -136,7 +145,10 @@ def test_pull_stats_count_bosses_and_who_dies_first() -> None:
         "- Петя: 2\n"
         "- Коля: 1\n\n"
         "**Чаще всего убивало первых**\n"
-        "- Big Swing: 6"
+        "- Big Swing: 6\n\n"
+        "**Диспелы** (снято из наложенных)\n"
+        "- Poisonous Bite: 5 из 25\n"
+        "- Hobbled: 1 из 2"
     )
 
 

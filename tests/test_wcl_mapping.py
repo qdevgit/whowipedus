@@ -16,7 +16,14 @@ from whowipedus.schemas.logs import (
     PlayerDamage,
     PlayerTimes,
 )
-from whowipedus.warcraftlogs.cooldowns import COOLDOWN_KINDS, EXTERNAL, PERSONAL, RAID, UTILITY
+from whowipedus.warcraftlogs.cooldowns import (
+    COOLDOWN_KINDS,
+    EXTERNAL,
+    PERSONAL,
+    POTION,
+    RAID,
+    UTILITY,
+)
 from whowipedus.warcraftlogs.mapping.common import Json, ability_names, actor_names
 from whowipedus.warcraftlogs.mapping.deaths import map_deaths
 from whowipedus.warcraftlogs.mapping.events import map_damage_taken, map_debuffs, map_enemy_casts
@@ -131,7 +138,6 @@ def test_map_players_joins_roles_and_numbers_and_orders_by_role() -> None:
                             "id": 1,
                             "specs": [{"spec": "Protection", "count": 1}],
                             "maxItemLevel": 335,
-                            "potionUse": 1,
                         }
                     ],
                     "healers": [
@@ -139,7 +145,6 @@ def test_map_players_joins_roles_and_numbers_and_orders_by_role() -> None:
                             "id": 2,
                             "specs": [{"spec": "Holy"}],
                             "maxItemLevel": 330,
-                            "healthstoneUse": 1,
                         }
                     ],
                 }
@@ -158,11 +163,9 @@ def test_map_players_joins_roles_and_numbers_and_orders_by_role() -> None:
     players = map_players(ACTORS, PLAYER_IDS, tables, 100.0, {1: shield_wall})
 
     assert players == (
-        Player(
-            "Tank", "Paladin", "Protection", "tank", 335, 300, 0, 0, 50_000, 90, 1, 0, shield_wall
-        ),
-        Player("Healer", "Priest", "Holy", "healer", 330, 30, 750, 25, 0, 100, 0, 1, ()),
-        Player("Лунарчак", "Druid", None, None, None, 600, 0, 0, 0, 50, 0, 0, ()),
+        Player("Tank", "Paladin", "Protection", "tank", 335, 300, 0, 0, 50_000, 90, shield_wall),
+        Player("Healer", "Priest", "Holy", "healer", 330, 30, 750, 25, 0, 100, ()),
+        Player("Лунарчак", "Druid", None, None, None, 600, 0, 0, 0, 50, ()),
     )
 
 
@@ -180,6 +183,19 @@ def test_cooldown_casts_keeps_listed_cooldowns_and_credits_pets_to_their_owner()
     assert cooldown_casts(events, PLAYER_IDS, {4: 3}, abilities, START) == {
         1: (Cooldown("Shield Wall", "personal", (12.0, 95.0)),),
         3: (Cooldown("Roar of Sacrifice", "external", (20.0,)),),
+    }
+
+
+def test_cooldown_casts_counts_a_channel_and_casts_logged_together_as_one_use() -> None:
+    hymn = [104.5, 104.5, 105.6, 106.7, 107.8, 108.9, 290.0, 291.1]
+    events = [
+        {"type": "cast", "sourceID": 2, "abilityGameID": 106, "timestamp": at(time)}
+        for time in hymn
+    ]
+    abilities = {**ABILITY_NAMES, 106: "Divine Hymn"}
+
+    assert cooldown_casts(events, PLAYER_IDS, {}, abilities, START) == {
+        2: (Cooldown("Divine Hymn", "raid", (104.5, 290.0)),),
     }
 
 
@@ -415,6 +431,6 @@ def test_map_fight_data_puts_the_parts_together() -> None:
 
 
 def test_each_cooldown_has_one_kind() -> None:
-    kinds = (RAID, EXTERNAL, PERSONAL, UTILITY)
+    kinds = (RAID, EXTERNAL, PERSONAL, UTILITY, POTION)
 
     assert sum(map(len, kinds)) == len(COOLDOWN_KINDS)

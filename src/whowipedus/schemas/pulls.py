@@ -7,6 +7,15 @@ from whowipedus.schemas.logs import BriefDeath
 
 
 @dataclass(frozen=True, slots=True)
+class DispelCount:
+    """How often a dispellable debuff went on players in a pull, and how often it was dispelled."""
+
+    ability: str
+    applied: int
+    dispelled: int
+
+
+@dataclass(frozen=True, slots=True)
 class PullSummary:
     fight_id: int
     encounter_id: int
@@ -19,3 +28,4 @@ class PullSummary:
     phase: str | None  # the last phase the pull reached
     first_deaths: tuple[BriefDeath, ...]  # the deaths that came with their recap, in time order
     deaths: int  # every death in the pull
+    dispels: tuple[DispelCount, ...]  # over the whole pull, the wipe included

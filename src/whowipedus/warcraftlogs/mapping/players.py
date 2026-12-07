@@ -18,6 +18,10 @@ from whowipedus.warcraftlogs.mapping.common import (
 
 ROLES = (("tanks", "tank"), ("healers", "healer"), ("dps", "dps"))
 ROLE_ORDER = MappingProxyType({"tank": 0, "healer": 1, "dps": 2})
+# Casts of one ability by one player closer than this to the cast before are the same use: a
+# channel such as Divine Hymn or Tranquility logs a cast per tick, about 1 s apart, and some
+# spells log two casts at once.
+SAME_USE_SECONDS = 2.0
 
 
 def map_players(
@@ -73,8 +77,6 @@ def _map_player(
         overheal_percent=percent(overheal, healed + overheal),
         damage_taken=int(taken.get("total", 0)),
         active_percent=None if active_ms is None else percent(active_ms, duration * 1000),
-        potions=int(details.get("potionUse", 0)),
-        healthstones=int(details.get("healthstoneUse", 0)),
         cooldowns=cooldowns,
     )
 
@@ -98,7 +100,7 @@ def cooldown_casts(
     start: float,
 ) -> dict[int, tuple[Cooldown, ...]]:
     """Per player, when they used each cooldown on the fixed list. A pet's casts count for its
-    owner."""
+    owner. Casts less than SAME_USE_SECONDS after the one before are the same use."""
     times: defaultdict[tuple[int, str], list[float]] = defaultdict(list)
     for event in events:
         caster = owners.get(event.get("sourceID", ENVIRONMENT_ID), event.get("sourceID"))
@@ -107,5 +109,17 @@ def cooldown_casts(
             times[(caster, name)].append(seconds(event["timestamp"], start))
     by_player: defaultdict[int, list[Cooldown]] = defaultdict(list)
     for (player, name), cast_times in times.items():
-        by_player[player].append(Cooldown(name, COOLDOWN_KINDS[name], tuple(cast_times)))
+        uses = tuple(_uses(cast_times))
+        by_player[player].append(Cooldown(name, COOLDOWN_KINDS[name], uses))
     return {player: tuple(cooldowns) for player, cooldowns in by_player.items()}
+
+
+def _uses(cast_times: list[float]) -> list[float]:
+    """The time of each use: casts closer than SAME_USE_SECONDS to the cast before join its use."""
+    uses: list[float] = []
+    previous: float | None = None
+    for time in cast_times:
+        if previous is None or time - previous >= SAME_USE_SECONDS:
+            uses.append(time)
+        previous = time
+    return uses

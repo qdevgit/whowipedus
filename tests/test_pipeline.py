@@ -101,6 +101,7 @@ def earlier(fight_id: int, encounter_id: int, player: str) -> PullSummary:
         phase=None,
         first_deaths=(BriefDeath(player, 30.0, "Fire Pool"),),
         deaths=1,
+        dispels=(),
     )
 
 
@@ -116,7 +117,7 @@ async def test_sends_the_earlier_pulls_of_the_same_boss_only() -> None:
     assert pulls == (
         '[{"pull":3,"kill":false,"duration":90.0,"fight_left":55.0,"phase":null,'
         '"first_deaths":[{"player":"Первыйумер","time":30.0,"killing_ability":"Fire Pool"}],'
-        '"deaths":1}]'
+        '"deaths":1,"dispels":[]}]'
     )
 
 

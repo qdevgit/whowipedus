@@ -118,6 +118,17 @@ PERSONAL = frozenset(
         "Demonic Healthstone",
         "Silvermoon Health Potion",
         "Concentrated Silvermoon Health Potion",
+        "Potent Healing Potion",
+    }
+)
+
+# Combat and mana potions. Warcraft Logs' own potion count (potionUse in playerDetails) stays 0,
+# so potions are tracked by their casts like cooldowns. Names change every expansion: add the
+# new ones. A potion drunk before the pull isn't in the fight.
+POTION = frozenset(
+    {
+        "Potion of Recklessness",
+        "Lightfused Mana Potion",
     }
 )
 
@@ -155,6 +166,7 @@ COOLDOWN_KINDS = MappingProxyType(
             ("external", EXTERNAL),
             ("personal", PERSONAL),
             ("utility", UTILITY),
+            ("potion", POTION),
         )
         for name in names
     }

@@ -57,6 +57,7 @@ def analysis(
         phase=None,
         first_deaths=(),
         deaths=0,
+        dispels=(),
     )
     result = AnalysisResult(AnalyzerName.CLAUDE_TERMINAL, "m", text)
     return FightAnalysis(result, summary, url, f"{url}&type=deaths")
