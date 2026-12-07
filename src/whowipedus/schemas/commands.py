@@ -10,3 +10,8 @@ class AnalyzeRequest:
     fight_url: str  # as the user pasted it; core validates and parses it
     analyzer: AnalyzerName | None = None  # None: constants.DEFAULT_ANALYZER
     question: str | None = None  # what the user wants to know, e.g. "why did we wipe in p2?"
+
+
+@dataclass(frozen=True, slots=True)
+class WatchRequest:
+    report_url: str  # as the user pasted it; core validates and parses it

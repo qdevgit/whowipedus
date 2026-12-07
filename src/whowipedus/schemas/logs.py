@@ -17,6 +17,17 @@ class ReportRef:
 
 
 @dataclass(frozen=True, slots=True)
+class FightListing:
+    """A boss pull as its report lists it, before any of its data is fetched."""
+
+    id: int
+    encounter_id: int
+    name: str
+    kill: bool | None
+    end: float  # seconds from the report's start
+
+
+@dataclass(frozen=True, slots=True)
 class Phase:
     name: str
     start: float

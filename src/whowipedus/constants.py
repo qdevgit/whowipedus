@@ -1,4 +1,4 @@
-"""App-wide constants: the default analyzer and the predefined fight-analysis prompt.
+"""App-wide constants: the default analyzer, how a watch polls, and the fight-analysis prompt.
 
 Imports only whowipedus.schemas. Used by core and the composition roots. Constants that belong
 to one adapter (API URLs, model ids, message limits) stay in that adapter's module.
@@ -7,6 +7,13 @@ to one adapter (API URLs, model ids, message limits) stay in that adapter's modu
 from whowipedus.schemas.analysis import AnalyzerName
 
 DEFAULT_ANALYZER = AnalyzerName.CLAUDE_TERMINAL
+
+# A watched report is listed this often. A listing costs 1 point of Warcraft Logs' API limit
+# (1000 points an hour for a client), and fetching a fight about 15.
+WATCH_POLL_SECONDS = 30.0
+# A watch stops after this many failed listings in a row (10 minutes): Warcraft Logs is down,
+# or the token no longer works.
+WATCH_MAX_FAILED_POLLS = 20
 
 # The answer is posted as one chat message. Discord allows 2000 characters per message; the
 # margin covers the model's loose counting and the characters the Discord channel escapes.

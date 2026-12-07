@@ -1,16 +1,39 @@
 import asyncio
 import logging
-from collections.abc import Coroutine
+from collections.abc import AsyncIterator, Coroutine
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 pytest.importorskip("discord")
 
-from whowipedus.channels.discord import GENERIC_ERROR, in_turn, reply, split_message
+from whowipedus.channels.discord import (
+    GENERIC_ERROR,
+    NOT_WATCHING,
+    WATCH_ERROR,
+    Watching,
+    fight_title,
+    follow,
+    in_turn,
+    reply,
+    split_message,
+    start_watch,
+    stop_watching,
+)
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName
-from whowipedus.schemas.commands import AnalyzeRequest
+from whowipedus.schemas.commands import AnalyzeRequest, WatchRequest
 from whowipedus.schemas.errors import RequestRejected
+from whowipedus.schemas.logs import FightListing
+from whowipedus.schemas.ports import WatchReport
+from whowipedus.schemas.watch import NewFight, WatchStarted
+
+LINK = "https://www.warcraftlogs.com/reports/abc123?fight=12"
+NEW = NewFight(
+    fight=FightListing(id=12, encounter_id=1, name="Ula'tek", kill=False, end=100.0),
+    pull=3,
+    url=LINK,
+)
 
 
 def test_split_keeps_short_text_whole() -> None:
@@ -108,3 +131,176 @@ async def test_in_turn_runs_one_command_at_a_time_in_the_order_they_came() -> No
         "B runs",
         "C runs",
     ]
+
+
+def watcher(code: str, skipped: int = 0) -> WatchReport:
+    """A WatchReport whose watch starts at once and never finds a pull."""
+
+    async def watch(request: WatchRequest) -> tuple[WatchStarted, AsyncIterator[NewFight]]:
+        return WatchStarted(report_code=code, skipped=skipped), fights_then(RuntimeError("unused"))
+
+    return watch
+
+
+async def fights_then(error: Exception, *fights: NewFight) -> AsyncIterator[NewFight]:
+    for fight in fights:
+        yield fight
+    raise error
+
+
+async def follow_until_stopped(code: str, fights: AsyncIterator[NewFight]) -> None:
+    await asyncio.Event().wait()
+
+
+async def stop_all(watching: Watching) -> None:
+    tasks = list(watching.values())
+    stop_watching(watching)
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_watch_says_which_report_it_watches_and_how_many_pulls_it_skips() -> None:
+    watching: Watching = {}
+
+    text = await start_watch(watcher("abc123", skipped=5), "link", watching, follow_until_stopped)
+
+    assert text == (
+        "👀 Watching report abc123. Each boss pull added to it from now on is analyzed here. "
+        "The 5 pulls already in it are skipped. Use /stop to stop watching."
+    )
+    assert list(watching) == ["abc123"]
+    await stop_all(watching)
+
+
+async def test_watching_another_report_stops_the_first_and_the_same_one_is_kept() -> None:
+    watching: Watching = {}
+    await start_watch(watcher("abc123"), "link", watching, follow_until_stopped)
+    first = watching["abc123"]
+
+    again = await start_watch(watcher("abc123"), "link", watching, follow_until_stopped)
+    other = await start_watch(watcher("xyz789", skipped=1), "link", watching, follow_until_stopped)
+    await asyncio.gather(first, return_exceptions=True)
+
+    assert again == "Already watching report abc123. Use /stop to stop."
+    assert other == (
+        "Stopped watching report abc123.\n👀 Watching report xyz789. Each boss pull added to it "
+        "from now on is analyzed here. The 1 pull already in it is skipped. Use /stop to stop "
+        "watching."
+    )
+    assert first.cancelled()
+    assert list(watching) == ["xyz789"]
+    await stop_all(watching)
+
+
+async def test_watch_shows_rejections_hides_other_errors_and_keeps_the_watched_report() -> None:
+    async def rejected(request: WatchRequest) -> tuple[WatchStarted, AsyncIterator[NewFight]]:
+        raise RequestRejected("Report nope was not found, or it is private.")
+
+    async def broken(request: WatchRequest) -> tuple[WatchStarted, AsyncIterator[NewFight]]:
+        raise RuntimeError("secret internals")
+
+    watching: Watching = {}
+    await start_watch(watcher("abc123"), "link", watching, follow_until_stopped)
+
+    rejection = await start_watch(rejected, "link", watching, follow_until_stopped)
+    error = await start_watch(broken, "link", watching, follow_until_stopped)
+
+    assert rejection == "Report nope was not found, or it is private."
+    assert error == WATCH_ERROR
+    assert list(watching) == ["abc123"]
+    await stop_all(watching)
+
+
+async def test_stop_cancels_the_watch() -> None:
+    watching: Watching = {}
+    assert stop_watching(watching) is None
+    await start_watch(watcher("abc123"), "link", watching, follow_until_stopped)
+    task = watching["abc123"]
+
+    assert stop_watching(watching) == "abc123"
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert task.cancelled()
+    assert watching == {}
+    assert NOT_WATCHING == "No report is being watched."
+
+
+async def test_a_watch_that_fails_is_dropped_and_its_error_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def follow_and_fail(code: str, fights: AsyncIterator[NewFight]) -> None:
+        raise RuntimeError("Discord refused the message")
+
+    watching: Watching = {}
+    with caplog.at_level(logging.ERROR):
+        await start_watch(watcher("abc123"), "link", watching, follow_and_fail)
+        await asyncio.gather(watching["abc123"], return_exceptions=True)
+        await asyncio.sleep(0)
+
+    assert watching == {}
+    assert "Watching report abc123 failed" in caplog.text
+
+
+async def analysis_of(request: AnalyzeRequest) -> AnalysisResult:
+    return AnalysisResult(
+        AnalyzerName.CLAUDE_TERMINAL, "m", f"Analysis of fight {request.fight_url[-2:]}"
+    )
+
+
+async def test_follow_posts_each_new_pull_under_its_title_then_why_it_stopped() -> None:
+    posted: list[str] = []
+
+    async def post(text: str) -> None:
+        posted.append(text)
+
+    second = replace(NEW, fight=replace(NEW.fight, id=13), pull=4, url=LINK[:-2] + "13")
+    fights = fights_then(
+        RequestRejected("Report abc123 was not found, or it is private."), NEW, second
+    )
+
+    await follow("abc123", fights, handle=analysis_of, busy=asyncio.Lock(), post=post)
+
+    assert posted == [
+        f"**Ula'tek**, pull 3, wipe: <{LINK}>\n\nAnalysis of fight 12",
+        f"**Ula'tek**, pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
+        "Stopped watching report abc123: Report abc123 was not found, or it is private.",
+    ]
+
+
+async def test_follow_hides_the_details_of_an_unexpected_error() -> None:
+    posted: list[str] = []
+
+    async def post(text: str) -> None:
+        posted.append(text)
+
+    fights = fights_then(RuntimeError("secret internals"))
+    await follow("abc123", fights, handle=analysis_of, busy=asyncio.Lock(), post=post)
+
+    assert posted == ["Stopped watching report abc123 after an error. The bot's log has details."]
+
+
+async def test_follow_waits_for_the_analysis_that_is_running() -> None:
+    busy = asyncio.Lock()
+    posted: list[str] = []
+
+    async def post(text: str) -> None:
+        posted.append(text)
+
+    async with busy:
+        fights = fights_then(RequestRejected("gone"), NEW)
+        task = asyncio.create_task(
+            follow("abc123", fights, handle=analysis_of, busy=busy, post=post)
+        )
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert posted == []
+    await task
+
+    assert len(posted) == 2
+
+
+def test_fight_title_shows_the_outcome_only_when_known_and_escapes_markdown() -> None:
+    unknown = replace(NEW, fight=replace(NEW.fight, name="Boss_of_*Doom*", kill=None))
+    kill = replace(NEW, fight=replace(NEW.fight, kill=True))
+
+    assert fight_title(unknown) == f"**Boss\\_of\\_\\*Doom\\***, pull 3: <{LINK}>"
+    assert fight_title(kill) == f"**Ula'tek**, pull 3, kill: <{LINK}>"

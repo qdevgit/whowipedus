@@ -18,6 +18,7 @@ worse answers.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -95,10 +96,18 @@ async def run(args: list[str], stdin: str, *, cwd: str) -> tuple[bytes, bytes, i
             process.communicate(stdin.encode()), TIMEOUT_SECONDS
         )
     except TimeoutError:
-        process.kill()
-        await process.wait()
+        await kill(process)
         raise RuntimeError(f"claude gave no answer within {TIMEOUT_SECONDS} s") from None
+    except asyncio.CancelledError:
+        await kill(process)  # /stop, or the bot shutting down: claude must not run on
+        raise
     return stdout, stderr, -1 if process.returncode is None else process.returncode
+
+
+async def kill(process: asyncio.subprocess.Process) -> None:
+    with contextlib.suppress(ProcessLookupError):  # it may have exited on its own
+        process.kill()
+    await process.wait()
 
 
 def parse_output(stdout: bytes, stderr: bytes, returncode: int) -> AnalysisResult:

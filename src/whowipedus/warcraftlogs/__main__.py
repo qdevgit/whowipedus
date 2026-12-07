@@ -9,7 +9,7 @@ from dataclasses import asdict
 from whowipedus.config import Settings, load_settings
 from whowipedus.logging_config import configure_logging
 from whowipedus.schemas.logs import FightData, ReportRef
-from whowipedus.warcraftlogs.wiring import fight_fetcher, http_client
+from whowipedus.warcraftlogs.wiring import fight_fetcher, http_client, wcl_token
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -24,7 +24,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 async def fetch(ref: ReportRef, settings: Settings) -> FightData:
     async with http_client() as http:
-        fetch_fight = await fight_fetcher(http, settings)
+        fetch_fight = fight_fetcher(http, await wcl_token(http, settings))
         return await fetch_fight(ref)
 
 

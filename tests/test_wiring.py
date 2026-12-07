@@ -6,8 +6,8 @@ import pytest
 from whowipedus.analyzers.wiring import build_analyzers, logged_analyzer
 from whowipedus.config import Settings
 from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, Prompt
-from whowipedus.schemas.logs import Fight, FightData, ReportRef
-from whowipedus.warcraftlogs.wiring import logged_fetch
+from whowipedus.schemas.logs import Fight, FightData, FightListing, ReportRef
+from whowipedus.warcraftlogs.wiring import logged_fetch, logged_lister
 
 SETTINGS = Settings(wcl_client_id="id", wcl_client_secret="secret")
 
@@ -49,6 +49,29 @@ async def test_logged_fetch_returns_the_data_and_logs_a_summary(
 
     assert "Fetched report abc fight 1 (Test Boss, wipe) in " in caplog.text
     assert "s: 0 players, 0 deaths" in caplog.text
+
+
+async def test_logged_lister_logs_a_failed_listing_and_raises_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fights = (FightListing(id=1, encounter_id=2, name="Test Boss", kill=False, end=10.0),)
+    answers: list[tuple[FightListing, ...] | Exception] = [fights, RuntimeError("timed out")]
+
+    async def list_fights(code: str) -> tuple[FightListing, ...]:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    list_and_log = logged_lister(list_fights)
+    with caplog.at_level(logging.INFO):
+        assert await list_and_log("abc") == fights
+        with pytest.raises(RuntimeError, match="timed out"):
+            await list_and_log("abc")
+
+    assert caplog.messages == [
+        "Could not list the boss pulls of report abc: RuntimeError('timed out')"
+    ]
 
 
 async def test_logged_analyzer_logs_the_full_prompt_and_answer(

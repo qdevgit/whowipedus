@@ -1,6 +1,6 @@
 import pytest
 
-from whowipedus.core.fight_url import parse_fight_url
+from whowipedus.core.fight_url import fight_link, parse_fight_url
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.logs import ReportRef
 
@@ -32,3 +32,7 @@ def test_parses_report_links(url: str, expected: tuple[str, int | None]) -> None
 def test_rejects_other_links(url: str) -> None:
     with pytest.raises(RequestRejected, match="Expected a link like"):
         parse_fight_url(url)
+
+
+def test_fight_link_is_read_back_as_the_same_fight() -> None:
+    assert parse_fight_url(fight_link("a:aBc123", 12)) == ReportRef("a:aBc123", 12)

@@ -1,4 +1,6 @@
+import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -15,8 +17,13 @@ from whowipedus.schemas.analysis import AnalyzerName, Prompt
 
 # Stands in for the `claude` CLI: echoes back what it was given, or fails like the real one.
 FAKE_CLAUDE = """
-import json, os, sys
+import json, os, sys, time
 stdin = sys.stdin.read()
+if os.environ.get("FAKE_CLAUDE_MODE") == "hang":
+    with open(os.environ["FAKE_CLAUDE_PID_FILE"] + ".tmp", "w") as pid_file:
+        pid_file.write(str(os.getpid()))
+    os.rename(os.environ["FAKE_CLAUDE_PID_FILE"] + ".tmp", os.environ["FAKE_CLAUDE_PID_FILE"])
+    time.sleep(60)
 if os.environ.get("FAKE_CLAUDE_MODE") == "error":
     print(json.dumps({"type": "result", "subtype": "success", "is_error": True,
                       "result": "usage limit reached"}))
@@ -73,6 +80,27 @@ async def test_raises_when_claude_reports_an_error(
 
     with pytest.raises(RuntimeError, match="usage limit reached"):
         await analyze(Prompt(system="s", user="u"), executable=fake_claude)
+
+
+async def test_kills_claude_when_the_analysis_is_cancelled(
+    fake_claude: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid_file = tmp_path / "pid"
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
+    monkeypatch.setenv("FAKE_CLAUDE_PID_FILE", str(pid_file))
+    task = asyncio.create_task(analyze(Prompt(system="s", user="u"), executable=fake_claude))
+    for _ in range(200):  # until claude has started, at most 10 s
+        if pid_file.exists():
+            break
+        await asyncio.sleep(0.05)
+    pid = int(pid_file.read_text())
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
 
 
 def test_raises_with_stderr_when_output_is_not_json() -> None:

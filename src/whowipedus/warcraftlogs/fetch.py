@@ -1,9 +1,10 @@
-"""GraphQL queries for one fight, and the requests that run them.
+"""GraphQL queries for one fight or a report's boss pulls, and the requests that run them.
 
 fetch_fight makes three kinds of request: the report (fights, actors, abilities, phase names),
 one query for all the fight's tables (players, deaths, damage and healing, interrupts,
 dispels), and four event streams (enemy casts, debuffs on players, player casts, damage taken).
-mapping.py turns the JSON into schemas.
+list_fights makes one small request, which a watch repeats. mapping.py turns the JSON into
+schemas.
 """
 
 import asyncio
@@ -12,9 +13,9 @@ from collections.abc import Mapping, Sequence
 import httpx
 
 from whowipedus.schemas.errors import RequestRejected
-from whowipedus.schemas.logs import FightData, ReportRef
+from whowipedus.schemas.logs import FightData, FightListing, ReportRef
 from whowipedus.warcraftlogs.client import graphql
-from whowipedus.warcraftlogs.mapping import Json, map_fight_data
+from whowipedus.warcraftlogs.mapping import Json, map_fight_data, map_fight_listing
 
 EVENTS_PAGE_LIMIT = 10000
 
@@ -33,6 +34,17 @@ query Report($code: String!) {
         actors { id name type subType petOwner }
         abilities { gameID name }
       }
+    }
+  }
+}
+"""
+
+# Boss pulls only (killType: Encounters), so trash pulls are never watched. Costs 1 point.
+FIGHTS_QUERY = """
+query Fights($code: String!) {
+  reportData {
+    report(code: $code) {
+      fights(killType: Encounters) { id encounterID name kill endTime }
     }
   }
 }
@@ -118,6 +130,14 @@ async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) ->
         casts=casts,
         damage_taken=damage_taken,
     )
+
+
+async def list_fights(
+    code: str, *, http: httpx.AsyncClient, token: str
+) -> tuple[FightListing, ...]:
+    """The report's boss pulls, in the order they happened."""
+    data = await graphql(http, token=token, query=FIGHTS_QUERY, variables={"code": code})
+    return map_fight_listing(report_or_reject(data, code)["fights"] or [])
 
 
 async def fetch_tables(http: httpx.AsyncClient, token: str, span: Mapping[str, object]) -> Json:
