@@ -12,12 +12,13 @@ uv run pytest                               # all tests
 uv run pytest tests/test_pipeline.py::test_rejects_unconfigured_analyzer_before_fetching
 uv run ruff format . && uv run ruff check --fix .
 uv run mypy                                 # strict, covers src/ and tests/
+uv run lint-imports                         # import rules: the contracts in pyproject.toml
 uv run --env-file .env whowipedus           # run the bot (copy .env.example to .env first)
 uv run --env-file .env whowipedus check <link> [--question Q]   # fetch + analyze one fight, print it
 uv run --env-file .env wcl-fetch <report-code> [--fight N]   # print a fight as analyzers see it
 ```
 
-Before finishing a change, `ruff format`, `ruff check`, `mypy` and `pytest` must all pass.
+Before finishing a change, `ruff format`, `ruff check`, `mypy`, `lint-imports` and `pytest` must all pass.
 
 Add dependencies only with uv so `uv.lock` stays in sync: `uv add <pkg>` for the core, `uv add --optional <extra> <pkg>` for an adapter SDK (then add the extra to `all` in pyproject.toml), `uv add --dev <pkg>` for tools.
 
@@ -33,7 +34,7 @@ channels/discord.run            `/check url:<link>` in the configured channel ->
     core.prompts.build_prompt   constants' prompt + FightData as JSON       -> Prompt
     Analyze port                = analyzers/claude_terminal.analyze         -> AnalysisResult
   channel converts AnalysisResult.text (Markdown) to what the platform shows, then posts it
-  split to fit the message limit   (Discord: channels/discord_markdown.to_discord)
+  split to fit the message limit   (Discord: channels/discord/markdown, channels/discord/split)
 ```
 
 Watching a report reuses that request for each new boss pull:
@@ -47,13 +48,13 @@ channels/discord.run            `/watch url:<report link>` -> WatchRequest
     HandleRequest(AnalyzeRequest(fight_url=NewFight.url)), posted under a title line
 ```
 
-`core.watch` lists the report every `WATCH_POLL_SECONDS` (30), boss pulls only, for 1 point of Warcraft Logs' 1000-an-hour API limit. A pull is yielded once two listings in a row show it the same, so a pull that live logging hasn't finished uploading isn't analyzed. Polling pauses while the channel handles a pull. A failed listing is retried at the next poll. A `RequestRejected`, or `WATCH_MAX_FAILED_POLLS` failures in a row, end the watch with that error.
+`core.watch` lists the report every `WATCH_POLL_SECONDS` (30), boss pulls only, for 1 point of Warcraft Logs' 1000-an-hour API limit. A pull is yielded once it has ended (it has an outcome, or a later pull has started) and two listings in a row show it the same, so a pull that is still going, or that live logging hasn't finished uploading, isn't analyzed. Pulls are numbered per boss and difficulty. `/watch` reads only the report from its link. Polling pauses while the channel handles a pull. A failed listing is retried at the next poll. A `RequestRejected`, or `WATCH_MAX_FAILED_POLLS` failures in a row, end the watch with that error.
 
 `AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (`claude_terminal`). The prompt text lives in `constants.py`. It asks for an answer in Russian, of at most `MAX_ANSWER_CHARS` (1500) characters so it fits one Discord message (2000). The Discord channel still splits a longer answer, and logs a warning when it does.
 
-The Discord channel runs one analysis at a time, for a `/check` or a watched pull (`in_turn` in `channels/discord.py`). A `/check` sent while another analysis runs waits its turn, in arrival order, and the channel is told at once that it is waiting. A watched pull waits without a notice. If Discord refuses a follow-up because 15 minutes have passed since the command, the answer is posted as a normal channel message.
+The Discord channel runs one analysis at a time, for a `/check` or a watched pull (`in_turn` in `channels/discord/turns.py`). A `/check` sent while another analysis runs waits its turn, in arrival order, and the channel is told at once that it is waiting. A watched pull waits without a notice. If Discord refuses a follow-up because 15 minutes have passed since the command, the answer is posted as a normal channel message.
 
-The channel watches one report at a time (`watching` in `run`). `/watch` on another report stops the first once the new one has started. `/stop` cancels the watch's task, and with it a watched pull's analysis that is running. Cancelling `claude_terminal` kills its `claude` process. A watch that fails says so in the channel.
+The channel watches one report at a time (`watching` in `run`). `/watch` on another report stops the first once the new one has started. `/stop` cancels the watch's task, and with it a watched pull's analysis that is running. Cancelling `claude_terminal` kills its `claude` process. A watch that fails says so in the channel. A watched pull whose analysis can't be posted is logged, and the watch goes on.
 
 Ports are defined in `schemas/ports.py`. The wiring happens only in the composition root, which is made of:
 - the two entry points: `src/whowipedus/__main__.py` (the bot) and `src/whowipedus/warcraftlogs/__main__.py` (`wcl-fetch`);
@@ -62,7 +63,7 @@ Ports are defined in `schemas/ports.py`. The wiring happens only in the composit
 The bot wires a request in three separate steps, so each can run without the next:
 
 1. data fetching: `warcraftlogs/wiring.py` (`http_client`, `wcl_token`, `fight_fetcher`, `fight_lister`) gives a `FetchFight` and a `ListFights` bound to the HTTP client and a WCL token. `wcl-fetch` uses `fight_fetcher` too;
-2. analysis: `analyzers/wiring.py` (`build_analyzers`) gives the configured analyzers, and `analysis_handler` in `__main__.py` binds them and `FetchFight` into `HandleRequest`. `report_watcher` in `__main__.py` binds `ListFights` into `WatchReport`;
+2. analysis: `analyzers/wiring.py` (`build_analyzers`) gives the configured analyzers, and `_analysis_handler` in `__main__.py` binds them and `FetchFight` into `HandleRequest`. `_report_watcher` in `__main__.py` binds `ListFights` into `WatchReport`;
 3. channel communication: `channels/wiring.py` (`run_channels`) serves both on every configured channel.
 
 `__main__.py` holds only the commands. `whowipedus` (or `whowipedus bot`) runs all three steps. `whowipedus check <link>` runs steps 1 and 2 for one fight and prints the analysis, with no chat channel: use it to verify fetching and analysis end to end.
@@ -84,7 +85,13 @@ The bot wires a request in three separate steps, so each can run without the nex
 
 - Adapters never import `core`, `config`, `constants`, a `wiring` module or another adapter. A `wiring.py` is composition code, not an adapter: it imports only its own package's adapters, and never `core` or `constants` (checks that need `constants`, such as the default analyzer's, stay in `__main__.py`). A constant that only one adapter uses (API URL, model id, message limit) lives in that adapter's module.
 - When code needs something the table forbids, add a schema field or a port. Never add the import.
-- No tool enforces this. Check the imports of every file you touch.
+- `uv run lint-imports` enforces this table with the contracts in `pyproject.toml`, and so does every package's layer order (below). A new module, package or SDK goes into those contracts in the same change.
+
+### Modules and packages
+
+- Lower-level modules never know about higher-level ones. Inside each package the modules form layers, each importing only the layers below it, as its contract in `pyproject.toml` lists them.
+- A module that grows many functions (about ten or more) becomes a package of the same name, with one module per concern, as `channels/discord/` and `warcraftlogs/mapping/` are. Its `__init__.py` holds the package's docstring and re-exports, in `__all__`, only what code outside the package uses. Its modules import one another by absolute path, never from the package itself.
+- A function that no other module uses, tests included, is private: prefix it with `_`. Tests import only public names, from the module that defines them; a helper worth testing on its own is public.
 
 ### No OOP
 
@@ -105,13 +112,13 @@ The bot wires a request in three separate steps, so each can run without the nex
   - analyzer: `async def analyze(prompt: Prompt, *, <dependencies>) -> AnalysisResult`. Dependencies are whatever the composition root creates once: an SDK client, an API key, or for `claude_terminal` the path of the `claude` command. The unimplemented stubs take `api_key`.
   - channel: `async def run(handle: HandleRequest, watch: WatchReport, *, token: str, ...) -> None`, plus keyword-only platform settings such as Discord's `channel_id`
   - Warcraft Logs: `async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) -> FightData`, and `async def list_fights(code: str, *, http: httpx.AsyncClient, token: str) -> tuple[FightListing, ...]`
-- An adapter may keep pure helpers in a module named after it, such as `channels/discord_markdown.py`, which re-renders Markdown in the subset Discord shows using `markdown-it-py` from the `discord` extra. Only that adapter imports it, and it follows the adapter's import rules.
+- An adapter may keep pure helpers in modules of its own package, such as `channels/discord/markdown/`, which re-renders Markdown in the subset Discord shows using `markdown-it-py` from the `discord` extra. Only that adapter imports them, and they follow the adapter's import rules.
 - Map external data (GraphQL JSON, SDK responses) to schemas with pure functions inside the adapter. Raw dicts and SDK objects never leave it.
 - Platform and provider SDKs are optional extras:
   - import an SDK only inside its adapter module;
   - the package's `wiring.py` imports each such adapter lazily, inside `if settings.<key>:`;
   - never import an SDK-backed channel or analyzer at the top of a `wiring.py` or a `__main__.py`.
-- Some adapter modules share a name with their SDK (`channels/discord.py`, `channels/telegram.py`, `analyzers/openai.py`). Absolute imports keep them apart, since `import discord` resolves to the SDK. Never use relative imports, and never run these files as scripts.
+- Some adapter modules share a name with their SDK (`channels/discord/`, `channels/telegram.py`, `analyzers/openai.py`). Absolute imports keep them apart, since `import discord` resolves to the SDK. Never use relative imports, and never run these files as scripts.
 
 ### Errors
 
@@ -144,13 +151,14 @@ Analyzer:
 3. Run `uv add --optional <name> <sdk>`, then add the extra to `all`.
 4. Add a `Settings` field, read its env var in `load_settings`, and list it in `.env.example`.
 5. Add a lazy-import branch to `build_analyzers` in `analyzers/wiring.py` that binds the analyzer's dependencies with `functools.partial`.
+6. Add the analyzer and its SDK to the import-linter contracts in `pyproject.toml`: the `adapters` list, the `analyzers` layers and the SDK contracts.
 
-Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its settings (a sub-record such as `DiscordSettings` when there is more than a token). Add a lazy-import branch to the `TaskGroup` in `run_channels` (`channels/wiring.py`), and add the channel to the "no channel configured" check in `main` (`__main__.py`).
+Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its settings (a sub-record such as `DiscordSettings` when there is more than a token). Add a lazy-import branch to the `TaskGroup` in `run_channels` (`channels/wiring.py`), and add the channel to `check_channels` in `__main__.py`. Add it and its SDK to the import-linter contracts in `pyproject.toml`, as in step 6.
 
 ## Warcraft Logs
 
 - warcraftlogs.com does not allow AI access. Never fetch its pages with web tools.
-- All data comes through the v2 GraphQL API, using an OAuth client-credentials token from `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`. `client.py` handles transport (token, GraphQL POST). `fetch.py` holds the queries and runs them: for a fight, the report, one aliased query for all the fight's tables, and four paginated event streams, run concurrently (about 15 points of the API limit); for a watch, the report's boss pulls (1 point). `mapping.py` holds the pure JSON-to-schema functions.
+- All data comes through the v2 GraphQL API, using an OAuth client-credentials token from `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`. `client.py` handles transport (token, GraphQL POST). Warcraft Logs answers with GraphQL errors, and HTTP 200, both for a report that doesn't exist or is private and for its own failures, so `client.py` raises `RequestRejected` only for the first, and `RuntimeError` for the rest, which a watch retries. `fetch.py` holds the queries and runs them: for a fight, the report, one aliased query for all the fight's tables, and four paginated event streams, run concurrently (about 15 points of the API limit); for a watch, the report's boss pulls (1 point). `mapping/` holds the pure JSON-to-schema functions, one module per part of a fight.
 - What a fight includes:
   - phases and fight details;
   - players with role, spec, item level, DPS, HPS, active time, potions and healthstones, plus their cooldown use. Cooldowns come from the fixed list in `warcraftlogs/cooldowns.py`, matched by English ability name and grouped as raid, external, personal or utility. A pet's casts count for its owner;
@@ -159,7 +167,7 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
   - enemy casts, and enemy debuffs on players;
   - interrupts and dispels;
   - the damage done to each enemy.
-- Damage-taken tables list only the top 5 players per ability, so `mapping.py` adds up the per-player shares from the damage events itself.
+- Damage-taken tables list only the top 5 players per ability, so `mapping/events.py` adds up the per-player shares from the damage events itself.
 - To look at real report data, run `wcl-fetch`.
 
 ## Testing
@@ -170,7 +178,7 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
 
 ## Current state
 
-Implemented: schemas, core, config, the Discord channel, the `claude_terminal` analyzer and the Warcraft Logs fetcher. The Telegram channel and the `claude` (Anthropic API), Gemini and OpenAI analyzers are stubs that raise `NotImplementedError`.
+Implemented: schemas, core, config, the Discord channel, the `claude_terminal` analyzer and the Warcraft Logs fetcher. The Telegram channel and the `claude` (Anthropic API), Gemini and OpenAI analyzers are stubs that raise `NotImplementedError`. The bot refuses to start while `TELEGRAM_TOKEN` is set (`check_channels`), since the stub would take Discord down with it.
 
 `claude_terminal` is the default analyzer and handles every request. It runs the Claude Code CLI (`claude -p`) on the login of whoever runs the bot. That login is for its owner's own use: the owner limits who can run `/check` and `/watch` with Discord's channel and command permissions, not with bot settings. When other people need to run them, implement the `claude` analyzer on API access from the organization (a key or a Claude Console sign-in) and make it the default instead.
 

@@ -38,35 +38,35 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     return Settings(
         wcl_client_id=env["WCL_CLIENT_ID"],
         wcl_client_secret=env["WCL_CLIENT_SECRET"],
-        discord=discord_settings(env),
+        discord=_discord_settings(env),
         telegram_token=env.get("TELEGRAM_TOKEN") or None,
         anthropic_api_key=env.get("ANTHROPIC_API_KEY") or None,
         gemini_api_key=env.get("GEMINI_API_KEY") or None,
         openai_api_key=env.get("OPENAI_API_KEY") or None,
         log_file=Path(env.get("LOG_FILE") or DEFAULT_LOG_FILE),
-        log_level=log_level(env),
+        log_level=_log_level(env),
     )
 
 
-def log_level(env: Mapping[str, str]) -> str:
+def _log_level(env: Mapping[str, str]) -> str:
     level = (env.get("LOG_LEVEL") or DEFAULT_LOG_LEVEL).upper()
     if level not in logging.getLevelNamesMapping():
         raise SystemExit(f"LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL: {level}")
     return level
 
 
-def discord_settings(env: Mapping[str, str]) -> DiscordSettings | None:
+def _discord_settings(env: Mapping[str, str]) -> DiscordSettings | None:
     """None when DISCORD_TOKEN is unset. With a token, DISCORD_CHANNEL_ID is required."""
     token = env.get("DISCORD_TOKEN")
     if not token:
         return None
     return DiscordSettings(
         token=token,
-        channel_id=discord_id(env, "DISCORD_CHANNEL_ID", "the channel where /check works"),
+        channel_id=_discord_id(env, "DISCORD_CHANNEL_ID", "the channel where /check works"),
     )
 
 
-def discord_id(env: Mapping[str, str], name: str, what: str) -> int:
+def _discord_id(env: Mapping[str, str], name: str, what: str) -> int:
     try:
         return int(env.get(name, ""))
     except ValueError:

@@ -6,8 +6,8 @@ without the next:
 1. data fetching: `warcraftlogs.wiring.fight_fetcher` and `fight_lister` give the FetchFight
    and ListFights ports, bound to an HTTP client and a Warcraft Logs token;
 2. analysis: `analyzers.wiring.build_analyzers` gives the configured Analyze ports, and
-   `analysis_handler` binds them and FetchFight into core's use case, the HandleRequest port.
-   `report_watcher` binds ListFights into core's other use case, the WatchReport port;
+   `_analysis_handler` binds them and FetchFight into core's use case, the HandleRequest port.
+   `_report_watcher` binds ListFights into core's other use case, the WatchReport port;
 3. channel communication: `channels.wiring.run_channels` serves both on every configured
    channel.
 
@@ -37,35 +37,35 @@ from whowipedus.warcraftlogs.wiring import fight_fetcher, fight_lister, http_cli
 log = logging.getLogger(__name__)
 
 
-def analysis_handler(fetch: FetchFight, analyzers: dict[AnalyzerName, Analyze]) -> HandleRequest:
+def _analysis_handler(fetch: FetchFight, analyzers: dict[AnalyzerName, Analyze]) -> HandleRequest:
     """The HandleRequest port: core's use case with fetching and the analyzers bound."""
     return partial(run_analysis, fetch_fight=fetch, analyzers=analyzers)
 
 
-def report_watcher(list_fights: ListFights) -> WatchReport:
+def _report_watcher(list_fights: ListFights) -> WatchReport:
     """The WatchReport port: core's watch use case with the fight listing bound."""
     return partial(watch_report, list_fights=list_fights)
 
 
-async def serve(settings: Settings, analyzers: dict[AnalyzerName, Analyze]) -> None:
+async def _serve(settings: Settings, analyzers: dict[AnalyzerName, Analyze]) -> None:
     """The bot: steps 1, 2 and 3, until cancelled."""
     async with http_client() as http:
         token = await wcl_token(http, settings)
         await run_channels(
             settings,
-            analysis_handler(fight_fetcher(http, token), analyzers),
-            report_watcher(fight_lister(http, token)),
+            _analysis_handler(fight_fetcher(http, token), analyzers),
+            _report_watcher(fight_lister(http, token)),
         )
 
 
-async def check(
+async def _check(
     settings: Settings, analyzers: dict[AnalyzerName, Analyze], request: AnalyzeRequest
 ) -> AnalysisResult:
     """One analysis without any chat channel: steps 1 and 2."""
     log.info("check from the terminal: %r (question: %r)", request.fight_url, request.question)
     async with http_client() as http:
         fetch = fight_fetcher(http, await wcl_token(http, settings))
-        return await analysis_handler(fetch, analyzers)(request)
+        return await _analysis_handler(fetch, analyzers)(request)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -84,14 +84,23 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def check_channels(settings: Settings) -> None:
+    """Exit unless the bot has a chat channel to serve and can serve every one configured.
+
+    The Telegram channel is a stub: started with Discord, it would stop Discord too.
+    """
+    if settings.telegram_token:
+        raise SystemExit("The Telegram channel isn't implemented yet: unset TELEGRAM_TOKEN.")
+    if not settings.discord:
+        raise SystemExit("No channel configured: set DISCORD_TOKEN and DISCORD_CHANNEL_ID.")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
     settings = load_settings()
     configure_logging(settings.log_file, settings.log_level)
-    if args.command != "check" and not (settings.discord or settings.telegram_token):
-        raise SystemExit(
-            "No channel configured: set DISCORD_TOKEN and DISCORD_CHANNEL_ID, or TELEGRAM_TOKEN."
-        )
+    if args.command != "check":
+        check_channels(settings)
     analyzers = build_analyzers(settings)
     if DEFAULT_ANALYZER not in analyzers:
         raise SystemExit(
@@ -100,12 +109,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command == "check":
         request = AnalyzeRequest(fight_url=args.url, question=args.question)
         try:
-            result = asyncio.run(check(settings, analyzers, request))
+            result = asyncio.run(_check(settings, analyzers, request))
         except RequestRejected as error:
             raise SystemExit(str(error)) from None
         print(result.text)
     else:
-        asyncio.run(serve(settings, analyzers))
+        asyncio.run(_serve(settings, analyzers))
 
 
 if __name__ == "__main__":

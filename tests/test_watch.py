@@ -14,8 +14,22 @@ URL = "https://www.warcraftlogs.com/reports/abc123?fight=3"
 type Listing = tuple[FightListing, ...]
 
 
-def pull(fight_id: int, end: float, *, boss: int = 1, kill: bool | None = False) -> FightListing:
-    return FightListing(id=fight_id, encounter_id=boss, name=f"Boss {boss}", kill=kill, end=end)
+def pull(
+    fight_id: int,
+    end: float,
+    *,
+    boss: int = 1,
+    difficulty: str = "Mythic",
+    kill: bool | None = False,
+) -> FightListing:
+    return FightListing(
+        id=fight_id,
+        encounter_id=boss,
+        name=f"Boss {boss}",
+        difficulty=difficulty,
+        kill=kill,
+        end=end,
+    )
 
 
 def lister(*polls: Listing | Exception) -> ListFights:
@@ -65,6 +79,45 @@ async def test_yields_each_pull_once_numbered_per_boss() -> None:
 
     found = await take(fights, 3)
     assert [(new.fight.id, new.pull) for new in found] == [(1, 1), (2, 1), (3, 2)]
+
+
+async def test_waits_for_a_pull_to_end_even_when_its_upload_stalls() -> None:
+    going, ended = pull(1, 200.0, kill=None), pull(1, 300.0, kill=False)
+    list_fights = lister((), (going,), (going,), (going,), (ended,), (ended,))
+
+    _, fights = await watch_report(WatchRequest(URL), list_fights=list_fights, poll_seconds=0)
+
+    assert [new.fight for new in await take(fights, 1)] == [ended]
+
+
+async def test_counts_a_pull_without_an_outcome_as_ended_once_a_later_one_starts() -> None:
+    lost, later = pull(1, 100.0, kill=None), pull(2, 150.0, kill=None)
+    list_fights = lister((), (lost,), (lost,), (lost, later), (lost, later))
+
+    _, fights = await watch_report(WatchRequest(URL), list_fights=list_fights, poll_seconds=0)
+
+    assert [new.fight for new in await take(fights, 1)] == [lost]
+
+
+async def test_numbers_pulls_per_boss_and_difficulty() -> None:
+    heroic = tuple(pull(i, 10.0 * i, difficulty="Heroic") for i in (1, 2, 3))
+    mythic = pull(4, 40.0)
+    list_fights = lister(heroic, (*heroic, mythic), (*heroic, mythic))
+
+    _, fights = await watch_report(WatchRequest(URL), list_fights=list_fights, poll_seconds=0)
+
+    assert [(new.fight.id, new.pull) for new in await take(fights, 1)] == [(4, 1)]
+
+
+async def test_ignores_the_fight_in_the_link() -> None:
+    list_fights = lister(())
+
+    started, _ = await watch_report(
+        WatchRequest("https://ru.warcraftlogs.com/reports/abc123?fight=foo"),
+        list_fights=list_fights,
+    )
+
+    assert started.report_code == "abc123"
 
 
 async def test_tries_a_failed_listing_again_at_the_next_poll() -> None:

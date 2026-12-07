@@ -56,8 +56,194 @@ asyncio_default_fixture_loop_scope = "function"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
 ]
+
+# The import rules in CLAUDE.md, checked by `uv run lint-imports`. In a layers contract, a layer
+# imports only from the layers below it, and layers joined by `|` don't import one another.
+[tool.importlinter]
+root_package = "whowipedus"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "app-layers"
+name = "Entry point > adapters and core > constants and settings > schemas"
+type = "layers"
+containers = ["whowipedus"]
+layers = [
+    "__main__",
+    "channels | analyzers | warcraftlogs | core",
+    "constants | config | logging_config",
+    "schemas",
+]
+
+[[tool.importlinter.contracts]]
+id = "adapters"
+name = "Adapters import only schemas and their own package's adapters"
+type = "forbidden"
+source_modules = [
+    "whowipedus.channels.discord",
+    "whowipedus.channels.telegram",
+    "whowipedus.analyzers.claude",
+    "whowipedus.analyzers.claude_terminal",
+    "whowipedus.analyzers.gemini",
+    "whowipedus.analyzers.openai",
+    "whowipedus.warcraftlogs.client",
+    "whowipedus.warcraftlogs.cooldowns",
+    "whowipedus.warcraftlogs.fetch",
+    "whowipedus.warcraftlogs.mapping",
+]
+forbidden_modules = [
+    "whowipedus.core",
+    "whowipedus.config",
+    "whowipedus.constants",
+    "whowipedus.logging_config",
+]
+
+[[tool.importlinter.contracts]]
+id = "wiring"
+name = "Wiring modules import no core and no constants"
+type = "forbidden"
+source_modules = [
+    "whowipedus.channels.wiring",
+    "whowipedus.analyzers.wiring",
+    "whowipedus.warcraftlogs.wiring",
+]
+forbidden_modules = ["whowipedus.core", "whowipedus.constants", "whowipedus.logging_config"]
+
+[[tool.importlinter.contracts]]
+id = "no-third-party"
+name = "Core, schemas, constants and settings import no third-party package"
+type = "forbidden"
+source_modules = [
+    "whowipedus.core",
+    "whowipedus.schemas",
+    "whowipedus.constants",
+    "whowipedus.config",
+    "whowipedus.logging_config",
+]
+forbidden_modules = ["httpx", "discord", "markdown_it", "telegram", "anthropic", "google", "openai"]
+
+# SDKs: only the adapter that needs one imports it. Composition code reaches them through the
+# adapter, so only direct imports count.
+[[tool.importlinter.contracts]]
+id = "sdk-discord"
+name = "Only the Discord channel imports discord.py and markdown-it"
+type = "forbidden"
+source_modules = [
+    "whowipedus.__main__",
+    "whowipedus.analyzers",
+    "whowipedus.warcraftlogs",
+    "whowipedus.channels.telegram",
+    "whowipedus.channels.wiring",
+]
+forbidden_modules = ["discord", "markdown_it"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "sdk-telegram"
+name = "Only the Telegram channel imports python-telegram-bot"
+type = "forbidden"
+source_modules = [
+    "whowipedus.__main__",
+    "whowipedus.analyzers",
+    "whowipedus.warcraftlogs",
+    "whowipedus.channels.discord",
+    "whowipedus.channels.wiring",
+]
+forbidden_modules = ["telegram"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "sdk-httpx"
+name = "Only the Warcraft Logs package imports httpx"
+type = "forbidden"
+source_modules = ["whowipedus.__main__", "whowipedus.channels", "whowipedus.analyzers"]
+forbidden_modules = ["httpx"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "sdk-analyzers"
+name = "Each API analyzer alone imports its SDK"
+type = "independence"
+modules = [
+    "whowipedus.analyzers.claude",
+    "whowipedus.analyzers.gemini",
+    "whowipedus.analyzers.openai",
+]
+
+[[tool.importlinter.contracts]]
+id = "sdk-analyzer-sdks"
+name = "Only the API analyzers import the Anthropic, Gemini and OpenAI SDKs"
+type = "forbidden"
+source_modules = [
+    "whowipedus.__main__",
+    "whowipedus.channels",
+    "whowipedus.warcraftlogs",
+    "whowipedus.analyzers.claude_terminal",
+    "whowipedus.analyzers.wiring",
+]
+forbidden_modules = ["anthropic", "google", "openai"]
+allow_indirect_imports = true
+
+# Inside each package, the same: lower modules don't know about higher ones. A package's
+# __init__ re-exports what other code uses; its modules import one another, never the __init__.
+[[tool.importlinter.contracts]]
+id = "channels"
+name = "channels: wiring > each channel"
+type = "layers"
+containers = ["whowipedus.channels"]
+layers = ["wiring", "discord | telegram"]
+
+[[tool.importlinter.contracts]]
+id = "discord"
+name = "channels.discord: bot > watching > replies, turns > split, markdown"
+type = "layers"
+containers = ["whowipedus.channels.discord"]
+layers = ["bot", "watching", "replies | turns", "split | markdown"]
+
+[[tool.importlinter.contracts]]
+id = "discord-markdown"
+name = "channels.discord.markdown: convert > blocks > tables > inline > code"
+type = "layers"
+containers = ["whowipedus.channels.discord.markdown"]
+layers = ["convert", "blocks", "tables", "inline", "code"]
+
+[[tool.importlinter.contracts]]
+id = "analyzers"
+name = "analyzers: wiring > each analyzer"
+type = "layers"
+containers = ["whowipedus.analyzers"]
+layers = ["wiring", "claude | claude_terminal | gemini | openai"]
+
+[[tool.importlinter.contracts]]
+id = "warcraftlogs"
+name = "warcraftlogs: __main__ > wiring > fetch > client, mapping > cooldowns"
+type = "layers"
+containers = ["whowipedus.warcraftlogs"]
+layers = ["__main__", "wiring", "fetch", "client | mapping", "cooldowns"]
+
+[[tool.importlinter.contracts]]
+id = "mapping"
+name = "warcraftlogs.mapping: fight_data > one module per part of a fight > common"
+type = "layers"
+containers = ["whowipedus.warcraftlogs.mapping"]
+layers = ["fight_data", "fights | players | deaths | events | tables", "common"]
+
+[[tool.importlinter.contracts]]
+id = "core"
+name = "core: use cases > what they use"
+type = "layers"
+containers = ["whowipedus.core"]
+layers = ["pipeline | watch", "prompts | fight_url"]
+
+[[tool.importlinter.contracts]]
+id = "schemas"
+name = "schemas: ports > records"
+type = "layers"
+containers = ["whowipedus.schemas"]
+layers = ["ports", "watch | commands", "logs | analysis", "errors"]

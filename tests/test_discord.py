@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections import deque
 from collections.abc import AsyncIterator, Coroutine
 from dataclasses import replace
 from typing import Any
@@ -8,16 +9,15 @@ import pytest
 
 pytest.importorskip("discord")
 
-from whowipedus.channels.discord import (
-    GENERIC_ERROR,
+from whowipedus.channels.discord.replies import GENERIC_ERROR, reply
+from whowipedus.channels.discord.split import split_message
+from whowipedus.channels.discord.turns import Turns, in_turn, quiet
+from whowipedus.channels.discord.watching import (
     NOT_WATCHING,
     WATCH_ERROR,
     Watching,
     fight_title,
     follow,
-    in_turn,
-    reply,
-    split_message,
     start_watch,
     stop_watching,
 )
@@ -30,7 +30,9 @@ from whowipedus.schemas.watch import NewFight, WatchStarted
 
 LINK = "https://www.warcraftlogs.com/reports/abc123?fight=12"
 NEW = NewFight(
-    fight=FightListing(id=12, encounter_id=1, name="Ula'tek", kill=False, end=100.0),
+    fight=FightListing(
+        id=12, encounter_id=1, name="Ula'tek", difficulty="Mythic", kill=False, end=100.0
+    ),
     pull=3,
     url=LINK,
 )
@@ -67,6 +69,46 @@ def test_split_closes_and_reopens_a_code_block_cut_in_two() -> None:
     assert all(chunk.startswith("```text\n") for chunk in chunks[1:-1])
 
 
+def fences(chunk: str) -> int:
+    """How many fence lines a chunk has, in a quote or a list item too."""
+    return sum(1 for line in chunk.split("\n") if line.lstrip(" >-0123456789.").startswith("```"))
+
+
+def test_split_cuts_a_code_line_longer_than_a_message_and_ends() -> None:
+    text = "intro\n```\n" + "x" * 1995 + "\n```\nend"
+
+    chunks = split_message(text)
+
+    assert chunks == ["intro", "```\n" + "x" * 1992 + "\n```", "```\nxxx\n```\nend"]
+
+
+def test_split_ends_on_a_fence_line_longer_than_the_limit() -> None:
+    chunks = split_message("```" + "x" * 250, limit=100)
+
+    assert all(len(chunk) <= 100 for chunk in chunks)
+    assert "".join(chunks) == "```" + "x" * 250
+
+
+@pytest.mark.parametrize(
+    ("opening", "indent"),
+    [("  ```text", "  "), ("> ```text", "> "), ("- ```text", "  "), (">   ```text", ">   ")],
+)
+def test_split_closes_and_reopens_a_code_block_in_a_quote_or_list_item(
+    opening: str, indent: str
+) -> None:
+    code = "\n".join(f"{indent}row {i}" for i in range(60))
+    text = f"Deaths:\n{opening}\n{code}\n{indent}```\nDone."
+
+    chunks = split_message(text, limit=100)
+
+    assert len(chunks) > 2
+    assert all(len(chunk) <= 100 for chunk in chunks)
+    assert all(fences(chunk) % 2 == 0 for chunk in chunks), chunks
+    reopened = indent + opening[len(indent) :]
+    assert all(chunk.startswith(f"{reopened}\n") for chunk in chunks[1:-1])
+    assert all(chunk.endswith(f"\n{indent}```") for chunk in chunks[:-1])
+
+
 async def test_reply_posts_the_analysis() -> None:
     async def handle(request: AnalyzeRequest) -> AnalysisResult:
         return AnalysisResult(analyzer=AnalyzerName.CLAUDE, model="m", text=request.fight_url)
@@ -96,7 +138,7 @@ async def test_reply_logs_a_rejection(caplog: pytest.LogCaptureFixture) -> None:
 
 
 async def test_in_turn_runs_one_command_at_a_time_in_the_order_they_came() -> None:
-    busy = asyncio.Lock()
+    turns: Turns = deque()
     steps: list[str] = []
     finish_first = asyncio.Event()
 
@@ -113,7 +155,7 @@ async def test_in_turn_runs_one_command_at_a_time_in_the_order_they_came() -> No
                 await gate.wait()
             return name
 
-        return in_turn(busy, work, start=start, wait=wait)
+        return in_turn(turns, work, start=start, wait=wait)
 
     first = asyncio.create_task(command("A", finish_first))
     await asyncio.sleep(0)  # A takes the lock and blocks on its gate
@@ -131,6 +173,59 @@ async def test_in_turn_runs_one_command_at_a_time_in_the_order_they_came() -> No
         "B runs",
         "C runs",
     ]
+
+
+async def test_in_turn_makes_a_command_wait_behind_one_that_is_still_answering() -> None:
+    turns: Turns = deque()
+    steps: list[str] = []
+    answered = asyncio.Event()
+
+    async def answer_slowly() -> None:
+        steps.append("A starts now")
+        await answered.wait()  # Discord hasn't confirmed the deferred reply yet
+
+    async def run_a() -> str:
+        steps.append("A runs")
+        return "A"
+
+    async def told_to_wait() -> None:
+        steps.append("B is told to wait")
+
+    async def run_b() -> str:
+        steps.append("B runs")
+        return "B"
+
+    first = asyncio.create_task(in_turn(turns, run_a, start=answer_slowly, wait=quiet))
+    await asyncio.sleep(0)
+    second = asyncio.create_task(in_turn(turns, run_b, start=quiet, wait=told_to_wait))
+    await asyncio.sleep(0)
+    answered.set()
+
+    assert list(await asyncio.gather(first, second)) == ["A", "B"]
+    assert steps == ["A starts now", "B is told to wait", "A runs", "B runs"]
+    assert not turns
+
+
+async def test_in_turn_lets_the_next_one_run_when_one_is_cancelled() -> None:
+    turns: Turns = deque()
+    never = asyncio.Event()
+
+    async def blocked() -> str:
+        await never.wait()
+        return "never"
+
+    async def done() -> str:
+        return "done"
+
+    first = asyncio.create_task(in_turn(turns, blocked, start=quiet, wait=quiet))
+    await asyncio.sleep(0)
+    second = asyncio.create_task(in_turn(turns, done, start=quiet, wait=quiet))
+    await asyncio.sleep(0)
+    first.cancel()
+
+    assert await second == "done"
+    assert first.cancelled()
+    assert not turns
 
 
 def watcher(code: str, skipped: int = 0) -> WatchReport:
@@ -257,11 +352,11 @@ async def test_follow_posts_each_new_pull_under_its_title_then_why_it_stopped() 
         RequestRejected("Report abc123 was not found, or it is private."), NEW, second
     )
 
-    await follow("abc123", fights, handle=analysis_of, busy=asyncio.Lock(), post=post)
+    await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
 
     assert posted == [
-        f"**Ula'tek**, pull 3, wipe: <{LINK}>\n\nAnalysis of fight 12",
-        f"**Ula'tek**, pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
+        f"**Ula'tek** (Mythic), pull 3, wipe: <{LINK}>\n\nAnalysis of fight 12",
+        f"**Ula'tek** (Mythic), pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
         "Stopped watching report abc123: Report abc123 was not found, or it is private.",
     ]
 
@@ -273,34 +368,65 @@ async def test_follow_hides_the_details_of_an_unexpected_error() -> None:
         posted.append(text)
 
     fights = fights_then(RuntimeError("secret internals"))
-    await follow("abc123", fights, handle=analysis_of, busy=asyncio.Lock(), post=post)
+    await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
 
     assert posted == ["Stopped watching report abc123 after an error. The bot's log has details."]
 
 
-async def test_follow_waits_for_the_analysis_that_is_running() -> None:
-    busy = asyncio.Lock()
+async def test_follow_keeps_watching_after_a_pull_it_could_not_post(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     posted: list[str] = []
+
+    async def post(text: str) -> None:
+        if "fight 12" in text:
+            raise RuntimeError("Discord answered 503")
+        posted.append(text)
+
+    second = replace(NEW, fight=replace(NEW.fight, id=13), pull=4, url=LINK[:-2] + "13")
+    fights = fights_then(RequestRejected("gone"), NEW, second)
+    with caplog.at_level(logging.ERROR):
+        await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
+
+    assert posted == [
+        f"**Ula'tek** (Mythic), pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
+        "Stopped watching report abc123: gone",
+    ]
+    assert "Could not post fight 12 of report abc123; still watching" in caplog.text
+
+
+async def test_follow_waits_for_the_analysis_that_is_running() -> None:
+    turns: Turns = deque()
+    posted: list[str] = []
+    finish = asyncio.Event()
 
     async def post(text: str) -> None:
         posted.append(text)
 
-    async with busy:
-        fights = fights_then(RequestRejected("gone"), NEW)
-        task = asyncio.create_task(
-            follow("abc123", fights, handle=analysis_of, busy=busy, post=post)
-        )
-        for _ in range(5):
-            await asyncio.sleep(0)
-        assert posted == []
-    await task
+    async def running() -> str:
+        await finish.wait()
+        return "done"
+
+    check = asyncio.create_task(in_turn(turns, running, start=quiet, wait=quiet))
+    await asyncio.sleep(0)
+    fights = fights_then(RequestRejected("gone"), NEW)
+    task = asyncio.create_task(follow("abc123", fights, handle=analysis_of, turns=turns, post=post))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert posted == []
+    finish.set()
+    await asyncio.gather(check, task)
 
     assert len(posted) == 2
 
 
-def test_fight_title_shows_the_outcome_only_when_known_and_escapes_markdown() -> None:
-    unknown = replace(NEW, fight=replace(NEW.fight, name="Boss_of_*Doom*", kill=None))
+def test_fight_title_shows_the_difficulty_and_outcome_only_when_known_and_escapes_markdown() -> (
+    None
+):
+    unknown = replace(
+        NEW, fight=replace(NEW.fight, name="Boss_of_*Doom*", difficulty=None, kill=None)
+    )
     kill = replace(NEW, fight=replace(NEW.fight, kill=True))
 
     assert fight_title(unknown) == f"**Boss\\_of\\_\\*Doom\\***, pull 3: <{LINK}>"
-    assert fight_title(kill) == f"**Ula'tek**, pull 3, kill: <{LINK}>"
+    assert fight_title(kill) == f"**Ula'tek** (Mythic), pull 3, kill: <{LINK}>"

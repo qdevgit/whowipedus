@@ -55,7 +55,7 @@ def logged_fetch(fetch: FetchFight) -> FetchFight:
             data.report_code,
             fight.id,
             fight.name,
-            "kill" if fight.kill else "wipe",
+            "no outcome" if fight.kill is None else "kill" if fight.kill else "wipe",
             time.monotonic() - started,
             len(data.players),
             len(data.deaths),

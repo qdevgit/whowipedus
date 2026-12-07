@@ -16,22 +16,16 @@ from whowipedus.schemas.logs import (
     PlayerTimes,
 )
 from whowipedus.warcraftlogs.cooldowns import COOLDOWN_KINDS, EXTERNAL, PERSONAL, RAID, UTILITY
-from whowipedus.warcraftlogs.mapping import (
-    Json,
-    ability_names,
-    actor_names,
-    cooldown_casts,
-    map_damage_taken,
+from whowipedus.warcraftlogs.mapping.common import Json, ability_names, actor_names
+from whowipedus.warcraftlogs.mapping.deaths import map_deaths
+from whowipedus.warcraftlogs.mapping.events import map_damage_taken, map_debuffs, map_enemy_casts
+from whowipedus.warcraftlogs.mapping.fight_data import map_fight_data
+from whowipedus.warcraftlogs.mapping.fights import map_fight, map_fight_listing
+from whowipedus.warcraftlogs.mapping.players import cooldown_casts, map_players
+from whowipedus.warcraftlogs.mapping.tables import (
     map_damage_to_enemies,
-    map_deaths,
-    map_debuffs,
     map_dispels,
-    map_enemy_casts,
-    map_fight,
-    map_fight_data,
-    map_fight_listing,
     map_interrupts,
-    map_players,
 )
 
 START = 1_000_000.0  # the fight's start, in ms from the report's start
@@ -105,13 +99,24 @@ def test_map_fight_names_difficulty_and_phases_and_counts_from_the_pull() -> Non
 
 def test_map_fight_listing_keeps_what_tells_new_and_finished_pulls_apart() -> None:
     raw = [
-        {"id": 7, "encounterID": 1001, "name": "Test Boss", "kill": False, "endTime": 1_300_500},
-        {"id": 8, "encounterID": 1001, "name": "Test Boss", "endTime": 1_500_000.5},
+        {
+            "id": 7,
+            "encounterID": 1001,
+            "name": "Boss",
+            "difficulty": 5,
+            "kill": False,
+            "endTime": 1_300_500,
+        },
+        {"id": 8, "encounterID": 1001, "name": "Boss", "difficulty": 4, "endTime": 1_500_000.5},
     ]
 
     assert map_fight_listing(raw) == (
-        FightListing(id=7, encounter_id=1001, name="Test Boss", kill=False, end=1300.5),
-        FightListing(id=8, encounter_id=1001, name="Test Boss", kill=None, end=1500.0005),
+        FightListing(
+            id=7, encounter_id=1001, name="Boss", difficulty="Mythic", kill=False, end=1300.5
+        ),
+        FightListing(
+            id=8, encounter_id=1001, name="Boss", difficulty="Heroic", kill=None, end=1500.0005
+        ),
     )
 
 

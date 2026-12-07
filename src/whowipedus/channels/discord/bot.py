@@ -1,0 +1,130 @@
+"""The Discord bot: connects, registers /check, /watch and /stop, and serves them."""
+
+import logging
+import time
+from collections import deque
+from functools import partial
+
+import discord
+from discord import app_commands
+
+from whowipedus.channels.discord.replies import message_chunks, post, post_in_channel, reply
+from whowipedus.channels.discord.turns import Turns, in_turn
+from whowipedus.channels.discord.watching import (
+    NOT_WATCHING,
+    Watching,
+    follow,
+    start_watch,
+    stop_watching,
+)
+from whowipedus.schemas.ports import HandleRequest, WatchReport
+
+WAIT_NOTICE = "⏳ Another analysis is running. This one will start as soon as it finishes."
+
+log = logging.getLogger(__name__)
+
+
+async def run(handle: HandleRequest, watch: WatchReport, *, token: str, channel_id: int) -> None:
+    """Connect to Discord and serve /check, /watch and /stop in the channel until cancelled."""
+    client = discord.Client(
+        intents=discord.Intents.default(),
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+    tree = app_commands.CommandTree(client)
+    turns: Turns = deque()
+    watching: Watching = {}
+
+    @tree.command(name="check", description="Find what went wrong in a Warcraft Logs fight")
+    @app_commands.describe(url="Link to the fight on warcraftlogs.com")
+    async def check(interaction: discord.Interaction, url: str) -> None:
+        user = interaction.user
+        log.info(
+            "/check from %s (id %d) in channel %s: %r", user, user.id, interaction.channel_id, url
+        )
+        if await _elsewhere(interaction, channel_id, "check"):
+            return
+        asked = time.monotonic()
+
+        async def start() -> None:
+            await interaction.response.defer(thinking=True)
+
+        async def wait() -> None:
+            await interaction.response.send_message(WAIT_NOTICE)
+            log.info("Queued /check from %s behind a running analysis; told the channel", user)
+
+        async def work() -> str:
+            log.info("Running /check from %s after waiting %.0f s", user, time.monotonic() - asked)
+            return await reply(handle, url)
+
+        text = await in_turn(turns, work, start=start, wait=wait)
+        chunks = message_chunks(text)
+        await post(interaction, chunks)
+        log.info(
+            "Replied to %s in %d message(s), %d chars:\n%s", user, len(chunks), len(text), text
+        )
+
+    @tree.command(name="watch", description="Analyze each new boss pull in a Warcraft Logs report")
+    @app_commands.describe(url="Link to the report on warcraftlogs.com")
+    async def watch_command(interaction: discord.Interaction, url: str) -> None:
+        user = interaction.user
+        log.info(
+            "/watch from %s (id %d) in channel %s: %r", user, user.id, interaction.channel_id, url
+        )
+        if await _elsewhere(interaction, channel_id, "watch"):
+            return
+        channel = interaction.channel
+        if not isinstance(channel, discord.abc.Messageable):
+            raise RuntimeError(f"Channel {channel_id} doesn't take messages")
+        await interaction.response.defer(thinking=True)
+        post_here = partial(post_in_channel, channel)
+        follow_here = partial(follow, handle=handle, turns=turns, post=post_here)
+        text = await start_watch(watch, url, watching, follow_here)
+        await interaction.followup.send(text)
+        log.info("Replied to %s: %s", user, text)
+
+    @tree.command(name="stop", description="Stop watching the Warcraft Logs report")
+    async def stop(interaction: discord.Interaction) -> None:
+        user = interaction.user
+        log.info("/stop from %s (id %d) in channel %s", user, user.id, interaction.channel_id)
+        if await _elsewhere(interaction, channel_id, "stop"):
+            return
+        code = stop_watching(watching)
+        text = NOT_WATCHING if code is None else f"Stopped watching report {code}."
+        await interaction.response.send_message(text)
+        log.info("Replied to %s: %s", user, text)
+
+    try:
+        async with client:
+            await client.login(token)
+            guild = await _channel_guild(client, channel_id)
+            tree.copy_global_to(guild=guild)
+            synced = await tree.sync(guild=guild)
+            log.info(
+                "Logged in to Discord as %s; registered %s on server %s (id %d); they work in "
+                "channel %d",
+                client.user,
+                ", ".join(f"/{command.name}" for command in synced),
+                guild.name,
+                guild.id,
+                channel_id,
+            )
+            await client.connect()
+    finally:
+        stop_watching(watching)
+
+
+async def _elsewhere(interaction: discord.Interaction, channel_id: int, command: str) -> bool:
+    """Whether the command was sent outside the channel. Then say privately where it works."""
+    if interaction.channel_id == channel_id:
+        return False
+    hint = f"Use /{command} in <#{channel_id}>."
+    await interaction.response.send_message(hint, ephemeral=True)
+    log.info("Told %s privately: %s", interaction.user, hint)
+    return True
+
+
+async def _channel_guild(client: discord.Client, channel_id: int) -> discord.Guild:
+    channel = await client.fetch_channel(channel_id)
+    if not isinstance(channel, discord.abc.GuildChannel | discord.Thread):
+        raise SystemExit("DISCORD_CHANNEL_ID must be a channel on a server, not a DM.")
+    return channel.guild

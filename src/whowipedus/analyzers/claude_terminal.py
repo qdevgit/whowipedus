@@ -48,15 +48,15 @@ def find_executable() -> str | None:
 async def analyze(prompt: Prompt, *, executable: str) -> AnalysisResult:
     """Send the system prompt as an argument and the rest of the prompt on stdin."""
     with tempfile.TemporaryDirectory(prefix="whowipedus-claude-") as workdir:
-        stdout, stderr, returncode = await run(
-            command(executable, prompt.system), prompt.user, cwd=workdir
+        stdout, stderr, returncode = await _run(
+            _command(executable, prompt.system), prompt.user, cwd=workdir
         )
     if stderr.strip():
         log.warning("claude wrote to stderr:\n%s", stderr.decode(errors="replace").strip())
     return parse_output(stdout, stderr, returncode)
 
 
-def command(executable: str, system_prompt: str) -> list[str]:
+def _command(executable: str, system_prompt: str) -> list[str]:
     return [
         executable,
         "--print",
@@ -75,18 +75,18 @@ def command(executable: str, system_prompt: str) -> list[str]:
     ]
 
 
-def login_env(environ: Mapping[str, str]) -> dict[str, str]:
+def _login_env(environ: Mapping[str, str]) -> dict[str, str]:
     """The environment for `claude`: no API credentials, so it uses the Claude Code login, and
     prompt caching off, since each prompt is sent once."""
     kept = {name: value for name, value in environ.items() if name not in API_CREDENTIALS}
     return kept | NO_PROMPT_CACHING
 
 
-async def run(args: list[str], stdin: str, *, cwd: str) -> tuple[bytes, bytes, int]:
+async def _run(args: list[str], stdin: str, *, cwd: str) -> tuple[bytes, bytes, int]:
     process = await asyncio.create_subprocess_exec(
         *args,
         cwd=cwd,
-        env=login_env(os.environ),
+        env=_login_env(os.environ),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -96,15 +96,15 @@ async def run(args: list[str], stdin: str, *, cwd: str) -> tuple[bytes, bytes, i
             process.communicate(stdin.encode()), TIMEOUT_SECONDS
         )
     except TimeoutError:
-        await kill(process)
+        await _kill(process)
         raise RuntimeError(f"claude gave no answer within {TIMEOUT_SECONDS} s") from None
     except asyncio.CancelledError:
-        await kill(process)  # /stop, or the bot shutting down: claude must not run on
+        await _kill(process)  # /stop, or the bot shutting down: claude must not run on
         raise
     return stdout, stderr, -1 if process.returncode is None else process.returncode
 
 
-async def kill(process: asyncio.subprocess.Process) -> None:
+async def _kill(process: asyncio.subprocess.Process) -> None:
     with contextlib.suppress(ProcessLookupError):  # it may have exited on its own
         process.kill()
     await process.wait()
@@ -124,7 +124,7 @@ def parse_output(stdout: bytes, stderr: bytes, returncode: int) -> AnalysisResul
         )
     return AnalysisResult(
         analyzer=AnalyzerName.CLAUDE_TERMINAL,
-        model=main_model(output),
+        model=_main_model(output),
         text=str(output.get("result") or ""),
     )
 
@@ -147,7 +147,7 @@ def usage_summary(output: Mapping[str, Any]) -> str:
     )
 
 
-def main_model(output: Mapping[str, Any]) -> str:
+def _main_model(output: Mapping[str, Any]) -> str:
     """The model that wrote most of the reply. Claude Code may use others for small side tasks."""
     usage: dict[str, Any] = output.get("modelUsage") or {}
     return max(usage, key=lambda name: usage[name].get("outputTokens", 0), default="claude-code")
