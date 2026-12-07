@@ -156,16 +156,15 @@ def test_map_players_joins_roles_and_numbers_and_orders_by_role() -> None:
             {"id": 3, "total": 60_000, "activeTime": 50_000},
         ),
         "healing": table({"id": 2, "total": 75_000, "overheal": 25_000, "activeTime": 100_000}),
-        "damageTaken": table({"id": 1, "total": 50_000}),
     }
     shield_wall = (Cooldown("Shield Wall", "personal", (12.0,)),)
 
     players = map_players(ACTORS, PLAYER_IDS, tables, 100.0, {1: shield_wall})
 
     assert players == (
-        Player("Tank", "Paladin", "Protection", "tank", 335, 300, 0, 0, 50_000, 90, shield_wall),
-        Player("Healer", "Priest", "Holy", "healer", 330, 30, 750, 25, 0, 100, ()),
-        Player("Лунарчак", "Druid", None, None, None, 600, 0, 0, 0, 50, ()),
+        Player("Tank", "Paladin", "Protection", "tank", 300, 0, 90, shield_wall),
+        Player("Healer", "Priest", "Holy", "healer", 30, 750, 100, ()),
+        Player("Лунарчак", "Druid", None, None, 600, 0, 50, ()),
     )
 
 
@@ -413,9 +412,7 @@ def test_map_fight_data_puts_the_parts_together() -> None:
     empty = table()
     tables = {
         "playerDetails": {"data": {"playerDetails": {}}},
-        **dict.fromkeys(
-            ["deaths", "damageDone", "healing", "damageTaken", "enemyDamageTaken"], empty
-        ),
+        **dict.fromkeys(["deaths", "damageDone", "healing", "enemyDamageTaken"], empty),
         "interrupts": empty,
         "dispels": empty,
     }

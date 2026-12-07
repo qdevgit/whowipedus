@@ -15,7 +15,8 @@ uv run mypy                                 # strict, covers src/ and tests/
 uv run lint-imports                         # import rules: the contracts in pyproject.toml
 uv run --env-file .env whowipedus           # run the bot (copy .env.example to .env first)
 uv run --env-file .env whowipedus check <link> [--question Q]   # fetch + analyze one fight, print it
-uv run --env-file .env wcl-fetch <report-code> [--fight N]   # print a fight as analyzers see it
+uv run --env-file .env whowipedus prompt <link> [--question Q]  # print the prompt, call no analyzer
+uv run --env-file .env wcl-fetch <report-code> [--fight N]   # print a fight's FightData as JSON
 ```
 
 Before finishing a change, `ruff format`, `ruff check`, `mypy`, `lint-imports` and `pytest` must all pass.
@@ -35,7 +36,8 @@ channels/discord.run            `/check url:<link> [question:<text>]` in the cha
     FetchReference port         = warcraftlogs.wiring.kept_kills(fetch_fight), each kill kept
                                   -> the boss's kills in constants.REFERENCE_KILLS
     core.reference.compare_with_kills   FightData + kills -> ReferenceComparison -> into the prompt
-    core.prompts.build_prompt   constants' prompt + FightData + earlier pulls as JSON -> Prompt
+    core.prompts.build_prompt   constants' prompt + the boss's notes in constants.BOSS_NOTES
+                                + FightData (fight_view) + earlier pulls as JSON -> Prompt
     Analyze port                = analyzers/claude_terminal.analyze         -> AnalysisResult
     core.pulls.summarize_pull   FightData -> PullSummary
                                 -> FightAnalysis (result, pull summary, fight and deaths links)
@@ -63,7 +65,7 @@ The channel keeps each watched report's pull summaries (`histories` in `run`), b
 
 `core.watch` lists the report every `WATCH_POLL_SECONDS` (30), boss pulls only, for 1 point of Warcraft Logs' 1000-an-hour API limit. A pull is yielded once it has ended (it has an outcome, or a later pull has started) and two listings in a row show it the same, so a pull that is still going, or that live logging hasn't finished uploading, isn't analyzed. Pulls are numbered per boss and difficulty. `/watch` reads only the report from its link. Polling pauses while the channel handles a pull. A failed listing is retried at the next poll. A `RequestRejected`, or `WATCH_MAX_FAILED_POLLS` failures in a row, end the watch with that error.
 
-`AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (`claude_terminal`). The prompt text lives in `constants.py`. It asks for an answer in Russian, of at most `MAX_ANSWER_CHARS` (1500) characters so it fits one Discord message (2000). The Discord channel still splits a longer answer, and logs a warning when it does.
+`AnalyzeRequest.analyzer` is `None` unless a channel picks one, and core then uses `constants.DEFAULT_ANALYZER` (`claude_terminal`). The prompt text lives in `constants.py`. It asks for an answer in Russian, of at most `MAX_ANSWER_CHARS` (1500) characters so it fits one Discord message (2000), in three fixed sections: who wiped the raid (`### Кто вайпнул`, or `### Ближе всего к вайпу` on a kill), failed mechanics with who failed each (`### Провалы механик`), and avoidable damage with who took it (`### Избегаемый урон`). It has no title, since the channel's title line already names the boss, the pull and its outcome. The Discord channel still splits a longer answer, and logs a warning when it does.
 
 The Discord channel runs one analysis at a time, for a `/check` or a watched pull (`in_turn` in `channels/discord/turns.py`). A `/check` sent while another analysis runs waits its turn, in arrival order, and the channel is told at once that it is waiting. A watched pull waits without a notice. If Discord refuses a follow-up because 15 minutes have passed since the command, the answer is posted as a normal channel message.
 
@@ -79,7 +81,7 @@ The bot wires a request in three separate steps, so each can run without the nex
 2. analysis: `analyzers/wiring.py` (`build_analyzers`) gives the configured analyzers, and `_analysis_handler` in `__main__.py` binds them, `FetchFight` and `FetchReference` into `HandleRequest`. `_report_watcher` in `__main__.py` binds `ListFights` into `WatchReport`;
 3. channel communication: `channels/wiring.py` (`run_channels`) serves both, and `core.pulls.pull_stats` as the `PullStats` port, on every configured channel.
 
-`__main__.py` holds only the commands. `whowipedus` (or `whowipedus bot`) runs all three steps. `whowipedus check <link>` runs steps 1 and 2 for one fight and prints its link and the analysis, with no chat channel: use it to verify fetching and analysis end to end.
+`__main__.py` holds only the commands. `whowipedus` (or `whowipedus bot`) runs all three steps. `whowipedus check <link>` runs steps 1 and 2 for one fight and prints its link and the analysis, with no chat channel: use it to verify fetching and analysis end to end. `whowipedus prompt <link>` runs step 1 and `core.pipeline.fight_prompt`, and prints the prompt an analyzer would get, with its size: use it to see what a change to the prompt or the data costs, for no analyzer call.
 
 ## Architecture rules (mandatory)
 
@@ -153,8 +155,9 @@ The bot wires a request in three separate steps, so each can run without the nex
 ### Schemas
 
 - `schemas/` is the contract between layers. Change it deliberately, and update every producer and consumer in the same change.
-- `build_prompt` serializes all of `FightData` into the prompt (`asdict` + `json.dumps(ensure_ascii=False)`, so Cyrillic names stay readable and cheap). Every field costs tokens on every request and must be JSON-serializable.
-- `FightData` holds compact summaries of the fight, never raw events: about 50 KB, or 28k tokens, for a 20-player Mythic pull. All times are seconds from the pull. Before adding data, run `wcl-fetch` and check what it adds to the payload, which `wcl-fetch` prints exactly.
+- `build_prompt` serializes `FightData` into the prompt through `core.prompts.fight_view` (`asdict` + `json.dumps(ensure_ascii=False)`, so Cyrillic names stay readable and cheap). Every field costs tokens on every request and must be JSON-serializable. `fight_view` leaves out the report code, and shortens what hit the whole raid, since every player's share of it costs about 1 KB and tells nothing: damage that hit at least `RAID_WIDE_SHARE` (90%) of the players gets `players_hit` and `median_hits`, and lists only the players hit more than `RAID_WIDE_OUTLIER` (1.5) times as often as that median; a debuff whose every application went on at least `DEBUFF_RAID_WIDE_SHARE` (half) of the players within `DEBUFF_AT_ONCE_SECONDS` (2 s) gets `raid_wide`, `[time, players]` each time it went out, instead of its targets. A debuff a few players get at a time (a soak, a carried egg) keeps who got it. `FightData` itself stays whole: `core.reference` compares every player's hits with the kills'.
+- `FightData` holds compact summaries of the fight, never raw events. `fight_view` makes about 30 KB, or 16k tokens, of a 6-minute 20-player Mythic wipe. All times are seconds from the pull. Before adding data, run `whowipedus prompt` and check what it adds to the prompt, which it prints exactly. `wcl-fetch` prints `FightData` whole, before `fight_view`.
+- Every field of `FightData` is there for the analyzer or for core. Player item level, overhealing and total damage taken were dropped in December 2026: no analysis used them.
 - `Prompt` is provider-neutral. Shape provider-specific requests (message format, model, token limits) inside the analyzer.
 
 ## Adding an analyzer or a channel
@@ -175,7 +178,7 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
 - All data comes through the v2 GraphQL API, using an OAuth client-credentials token from `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`. `client.py` handles transport (token, GraphQL POST). Warcraft Logs answers with GraphQL errors, and HTTP 200, both for a report that doesn't exist or is private and for its own failures, so `client.py` raises `RequestRejected` only for the first, and `RuntimeError` for the rest, which a watch retries. `fetch.py` holds the queries and runs them: for a fight, the report, one aliased query for all the fight's tables, and four paginated event streams, run concurrently (about 15 points of the API limit); for a watch, the report's boss pulls (1 point). `mapping/` holds the pure JSON-to-schema functions, one module per part of a fight.
 - What a fight includes:
   - phases and fight details;
-  - players with role, spec, item level, DPS, HPS and active time, plus their cooldown use. Cooldowns come from the fixed list in `warcraftlogs/cooldowns.py`, matched by English ability name and grouped as raid, external, personal, utility or potion. A pet's casts count for its owner. Casts of one ability by one player less than `SAME_USE_SECONDS` (2 s) after the one before are one use: a channel such as Divine Hymn logs a cast per tick, and some spells log two casts at once. Warcraft Logs' `potionUse` and `healthstoneUse` in `playerDetails` stay 0, so potions and healthstones are tracked by their casts, as cooldowns;
+  - players with role, spec, DPS, HPS and active time, plus their cooldown use. Cooldowns come from the fixed list in `warcraftlogs/cooldowns.py`, matched by English ability name and grouped as raid, external, personal, utility or potion. A pet's casts count for its owner. Casts of one ability by one player less than `SAME_USE_SECONDS` (2 s) after the one before are one use: a channel such as Divine Hymn logs a cast per tick, and some spells log two casts at once. Warcraft Logs' `potionUse` and `healthstoneUse` in `playerDetails` stay 0, so potions and healthstones are tracked by their casts, as cooldowns;
   - the first five deaths (`FULL_RECAP_DEATHS` in `mapping/deaths.py`) with Warcraft Logs' death recap, and the later ones with only who died, when and from what. After five deaths a raid has almost always wiped, and the later recaps would be a large part of the prompt;
   - damage taken from each enemy ability, with every player's share;
   - enemy casts, and enemy debuffs on players;
@@ -198,6 +201,12 @@ The comparison covers each kill's first seconds up to the pull's duration and `R
 
 To add a boss's references, take two or three public kills on its difficulty. Check with `wcl-fetch` that they are different kills: two logs of the same kill, recorded by two players, have the same players. The encounter id is `fight.encounter_id` in `wcl-fetch` output.
 
+### Boss notes
+
+`constants.BOSS_NOTES` holds, by (encounter id, difficulty), notes on a boss that `build_prompt` adds to the end of the system prompt for its pulls: what its abilities do, which damage nobody avoids, which only tanks take, what each failure looks like in the data and whom it points at, and its timeline. The analyzer doesn't know a boss newer than its training, and without notes it blames players for raid damage and calls normal events failures. Mythic Ula'tek (3492) has notes, about 3 KB, or 900 tokens.
+
+Write a boss's notes from its encounter journal and guides, then check every line against its reference kills with `wcl-fetch`: what every kill has is no failure. Guides miss Mythic changes, and some events look like failures and aren't: every Ula'tek kill has Blightscale Clutches at 3:03, Shriekers' Acidic Expulsion at 8:40, and Rawlings casting Boiling Venom as they spawn. Name abilities exactly as Warcraft Logs does. Then run `whowipedus check` on three or more real pulls of the boss and read the answers for wrong blame.
+
 ## Testing
 
 - Test `core` through its ports with plain async fake functions (see `tests/test_pipeline.py`). Don't use `unittest.mock` for ports.
@@ -213,3 +222,5 @@ Implemented: schemas, core, config, the Discord channel, the `claude_terminal` a
 `claude_terminal` runs `claude` with no tools (`--tools ""`), in an empty temporary directory, and without `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` in its environment. Keep all three: fight data is outside text, and the CLI must use the login.
 
 It also fixes the model and effort (`MODEL`, `EFFORT` in `analyzers/claude_terminal.py`: Opus at `medium`) and turns prompt caching off (`DISABLE_PROMPT_CACHING`). In December 2026 this was measured on three fights to give the same findings as Opus at Claude Code's default effort with caching, for about 40% of the cost ($0.14 against $0.37 a check) and in under a third of the time. `low` gave the same findings for $0.12. Every fight is a new prompt, so a cache write is never read back. Most of what is left is input tokens (about $0.10 for 25k tokens), so the payload size now drives the cost. Before changing the model, effort or prompt, compare answers on real fights. Sonnet at low or medium effort and Haiku at any effort gave worse answers.
+
+The three-section answer, `fight_view` and Ula'tek's notes were compared in December 2026 on four Mythic Ula'tek wipes, against the answers the earlier prompt gave on them. The old answers were prose with numbers, often named no one for a wipe, and called normal events failures. The new ones named a player and a mechanic for every wipe, and each claim checked against the data held. They cost $0.10–0.17 a check and took 18–37 s, for 14–21k input tokens against 16–25k before. The notes add about 900 tokens. `fight_view` and the dropped player fields cut the fight data by about 15%, 3,300 tokens on a 6-minute pull.

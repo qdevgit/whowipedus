@@ -72,11 +72,8 @@ class Player:
     class_name: str
     spec: str | None
     role: str | None  # "tank", "healer", "dps"
-    item_level: float | None
     dps: int
     hps: int
-    overheal_percent: int
-    damage_taken: int
     active_percent: int | None  # share of the fight spent casting or attacking
     cooldowns: tuple[Cooldown, ...]  # in the order first used
 

@@ -39,7 +39,7 @@ FIGHT = Fight(
 
 
 def player(name: str, *cooldowns: Cooldown) -> Player:
-    return Player(name, "Priest", None, "healer", None, 0, 0, 0, 0, None, cooldowns)
+    return Player(name, "Priest", None, "healer", 0, 0, None, cooldowns)
 
 
 def damage(ability: str, *hits: tuple[str, int]) -> AbilityDamage:
