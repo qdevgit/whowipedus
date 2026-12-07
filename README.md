@@ -50,6 +50,8 @@ To ask something specific, add the optional `question` option after the link: pr
 
 You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, deaths with their death recap, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message. Before posting, the bot checks the Markdown and converts what Discord can't show: tables become code blocks, and level 4–6 headings become bold lines. If an answer is ever longer than one message, it's split into several.
 
+Everything the bot posts in Discord is in Russian. Questions can be in Russian or English.
+
 Only one `/check` runs at a time. If you run it while another one is running, the bot says so in the channel and starts yours as soon as the earlier one finishes. Several waiting checks run in the order they were sent.
 
 ### Watching a report during a raid
@@ -130,7 +132,7 @@ The bot only uses a slash command, so it needs no privileged intents and only tw
 | `Missing Access` or `Unknown Channel` at start | The bot isn't in the server, or can't see the channel. Redo step 4, check the channel ID, and for a private channel add the bot to it (step 5). |
 | `/check`, `/watch` or `/stop` doesn't appear | Check that the bot started without errors and that the link in step 4 had `applications.commands` (open it again if not). Check that **Integrations** allows you (step 7). Then restart the Discord app. |
 | "The application did not respond" | The bot isn't running. Check its console or `whowipedus.log`. |
-| "Something went wrong while analyzing this fight." | The analysis failed. `whowipedus.log` has the details, and `whowipedus check <link>` in a terminal shows the error directly. |
+| "Не получилось разобрать бой." | The analysis failed. `whowipedus.log` has the details, and `whowipedus check <link>` in a terminal shows the error directly. |
 
 ### Running
 

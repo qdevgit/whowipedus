@@ -14,8 +14,8 @@ from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.ports import HandleRequest, WatchReport
 from whowipedus.schemas.watch import NewFight, WatchStarted
 
-WATCH_ERROR = "Something went wrong while opening this report. The bot's log has details."
-NOT_WATCHING = "No report is being watched."
+WATCH_ERROR = "Не получилось открыть отчёт. Подробности в логе бота."
+NOT_WATCHING = "Сейчас ни один отчёт не отслеживается."
 
 # Posts text in the channel.
 type Post = Callable[[str], Awaitable[None]]
@@ -43,13 +43,13 @@ async def start_watch(watch: WatchReport, url: str, watching: Watching, follow: 
         return WATCH_ERROR
     code = started.report_code
     if code in watching:
-        return f"Already watching report {code}. Use /stop to stop."
-    stopped = stop_watching(watching)
+        return f"Отчёт {code} уже отслеживается. Остановить: /stop."
+    previous = stop_watching(watching)
     task = asyncio.create_task(follow(code, fights), name=f"watch report {code}")
     watching[code] = task
     task.add_done_callback(partial(_forget, watching, code))
     log.info("Watching report %s; skipped the %d boss pulls already in it", code, started.skipped)
-    return _watch_notice(started, stopped)
+    return _watch_notice(started, previous)
 
 
 def stop_watching(watching: Watching) -> str | None:
@@ -100,29 +100,29 @@ async def follow(
                 )
     except RequestRejected as error:
         log.info("Stopped watching report %s: %s", code, error)
-        notice = f"Stopped watching report {code}: {error}"
+        notice = f"{stopped(code)}: {error}"
     except Exception:
         log.exception("Stopped watching report %s after an error", code)
-        notice = f"Stopped watching report {code} after an error. The bot's log has details."
+        notice = f"{stopped(code)} из-за ошибки. Подробности в логе бота."
     else:
-        notice = f"Stopped watching report {code}."
+        notice = f"{stopped(code)}."
     await post(notice)
 
 
-def _watch_notice(started: WatchStarted, stopped: str | None) -> str:
+def stopped(code: str) -> str:
+    """That watching the report stopped, without the final period."""
+    return f"Отслеживание отчёта {code} остановлено"
+
+
+def _watch_notice(started: WatchStarted, previous: str | None) -> str:
     """The reply to a /watch that started."""
     skipped = started.skipped
-    already = (
-        f" The {skipped} pull{'' if skipped == 1 else 's'} already in it "
-        f"{'is' if skipped == 1 else 'are'} skipped."
-        if skipped
-        else ""
-    )
+    already = f" Пуллы, которые уже есть в отчёте ({skipped}), пропущены." if skipped else ""
     watching = (
-        f"👀 Watching report {started.report_code}. Each boss pull added to it from now on is "
-        f"analyzed here.{already} Use /stop to stop watching."
+        f"👀 Отслеживаю отчёт {started.report_code}. Каждый новый пулл босса будет разобран "
+        f"здесь.{already} Остановить: /stop."
     )
-    return watching if stopped is None else f"Stopped watching report {stopped}.\n{watching}"
+    return watching if previous is None else f"{stopped(previous)}.\n{watching}"
 
 
 def fight_title(new: NewFight) -> str:
@@ -130,5 +130,5 @@ def fight_title(new: NewFight) -> str:
     and the link. The angle brackets keep Discord from showing a preview of the link."""
     fight = new.fight
     difficulty = "" if fight.difficulty is None else f" ({fight.difficulty})"
-    outcome = "" if fight.kill is None else ", kill" if fight.kill else ", wipe"
-    return f"**{escape(fight.name)}**{difficulty}, pull {new.pull}{outcome}: <{new.url}>"
+    outcome = "" if fight.kill is None else ", кил" if fight.kill else ", вайп"
+    return f"**{escape(fight.name)}**{difficulty}, пулл {new.pull}{outcome}: <{new.url}>"

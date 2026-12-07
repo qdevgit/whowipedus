@@ -74,7 +74,7 @@ async def test_sends_question_and_fight_data_to_the_default_analyzer() -> None:
 async def test_rejects_unconfigured_analyzer_before_fetching() -> None:
     request = AnalyzeRequest(fight_url=URL, analyzer=AnalyzerName.OPENAI)
 
-    with pytest.raises(RequestRejected, match="'openai' is not configured; configured: claude"):
+    with pytest.raises(RequestRejected, match="'openai' не настроен; настроены: claude"):
         await run_analysis(
             request, fetch_fight=must_not_fetch, analyzers={AnalyzerName.CLAUDE: echo_analyze}
         )

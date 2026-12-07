@@ -36,13 +36,13 @@ def test_parses_report_links(url: str, expected: tuple[str, int | None]) -> None
     ],
 )
 def test_rejects_other_links(url: str) -> None:
-    with pytest.raises(RequestRejected, match="Expected a link like"):
+    with pytest.raises(RequestRejected, match="Нужна ссылка вида"):
         parse_fight_url(url)
 
 
 def test_parse_report_url_ignores_the_fight() -> None:
     assert parse_report_url("https://www.warcraftlogs.com/reports/aBc123?fight=boss") == "aBc123"
-    with pytest.raises(RequestRejected, match=r"Expected a link like .*/reports/<code>\.$"):
+    with pytest.raises(RequestRejected, match=r"Нужна ссылка вида .*/reports/<код>\.$"):
         parse_report_url("https://classic.warcraftlogs.com/reports/aBc123")
 
 

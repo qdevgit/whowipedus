@@ -16,13 +16,14 @@ from whowipedus.channels.discord.watching import (
     follow,
     start_watch,
     stop_watching,
+    stopped,
 )
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.ports import HandleRequest, WatchReport
 
 # Discord allows up to 6000 characters in an option; a question needs a sentence or two.
 QUESTION_LIMIT = 300
-WAIT_NOTICE = "⏳ Another analysis is running. This one will start as soon as it finishes."
+WAIT_NOTICE = "⏳ Сейчас идёт другой разбор. Этот начнётся, как только он закончится."
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +38,10 @@ async def run(handle: HandleRequest, watch: WatchReport, *, token: str, channel_
     turns: Turns = deque()
     watching: Watching = {}
 
-    @tree.command(name="check", description="Find what went wrong in a Warcraft Logs fight")
+    @tree.command(name="check", description="Разобрать, что пошло не так в бою на Warcraft Logs")
     @app_commands.describe(
-        url="Link to the fight on warcraftlogs.com",
-        question="What to ask about the fight (default: what went wrong)",
+        url="Ссылка на бой на warcraftlogs.com",
+        question="Вопрос про бой, по-русски или по-английски (по умолчанию: что пошло не так)",
     )
     async def check(
         interaction: discord.Interaction,
@@ -78,8 +79,10 @@ async def run(handle: HandleRequest, watch: WatchReport, *, token: str, channel_
             "Replied to %s in %d message(s), %d chars:\n%s", user, len(chunks), len(text), text
         )
 
-    @tree.command(name="watch", description="Analyze each new boss pull in a Warcraft Logs report")
-    @app_commands.describe(url="Link to the report on warcraftlogs.com")
+    @tree.command(
+        name="watch", description="Разбирать каждый новый пулл босса в отчёте Warcraft Logs"
+    )
+    @app_commands.describe(url="Ссылка на отчёт на warcraftlogs.com")
     async def watch_command(interaction: discord.Interaction, url: str) -> None:
         user = interaction.user
         log.info(
@@ -97,14 +100,14 @@ async def run(handle: HandleRequest, watch: WatchReport, *, token: str, channel_
         await interaction.followup.send(text)
         log.info("Replied to %s: %s", user, text)
 
-    @tree.command(name="stop", description="Stop watching the Warcraft Logs report")
+    @tree.command(name="stop", description="Перестать отслеживать отчёт Warcraft Logs")
     async def stop(interaction: discord.Interaction) -> None:
         user = interaction.user
         log.info("/stop from %s (id %d) in channel %s", user, user.id, interaction.channel_id)
         if await _elsewhere(interaction, channel_id, "stop"):
             return
         code = stop_watching(watching)
-        text = NOT_WATCHING if code is None else f"Stopped watching report {code}."
+        text = NOT_WATCHING if code is None else f"{stopped(code)}."
         await interaction.response.send_message(text)
         log.info("Replied to %s: %s", user, text)
 
@@ -132,7 +135,7 @@ async def _elsewhere(interaction: discord.Interaction, channel_id: int, command:
     """Whether the command was sent outside the channel. Then say privately where it works."""
     if interaction.channel_id == channel_id:
         return False
-    hint = f"Use /{command} in <#{channel_id}>."
+    hint = f"/{command} работает в канале <#{channel_id}>."
     await interaction.response.send_message(hint, ephemeral=True)
     log.info("Told %s privately: %s", interaction.user, hint)
     return True

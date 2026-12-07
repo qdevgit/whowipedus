@@ -25,8 +25,8 @@ async def run_analysis(
     name = request.analyzer or DEFAULT_ANALYZER
     analyze = analyzers.get(name)
     if analyze is None:
-        configured = ", ".join(sorted(analyzers)) or "none"
-        raise RequestRejected(f"Analyzer '{name}' is not configured; configured: {configured}")
+        configured = ", ".join(sorted(analyzers)) or "ни одного"
+        raise RequestRejected(f"Анализатор '{name}' не настроен; настроены: {configured}")
     ref = parse_fight_url(request.fight_url)
     data = await fetch_fight(ref)
     return await analyze(build_prompt(data, request.question))

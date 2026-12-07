@@ -122,8 +122,9 @@ The bot wires a request in three separate steps, so each can run without the nex
 
 ### Errors
 
-- Raise `RequestRejected` (`schemas/errors.py`) when a request can't be served for a reason the user can act on: a bad link, an unknown or private report, a missing fight, an unconfigured analyzer. Its message is shown to the user as is, so write it for them.
+- Raise `RequestRejected` (`schemas/errors.py`) when a request can't be served for a reason the user can act on: a bad link, an unknown or private report, a missing fight, an unconfigured analyzer. Its message is shown to the user as is, so write it for them, in Russian.
 - Channels reply with a `RequestRejected` message. Any other exception they log, replying with a generic error that leaks no detail.
+- Everything posted in a chat channel is in Russian: replies, notices, errors, command descriptions. Logs, code, docs and the prompt stay in English. The prompt asks for an answer in Russian whatever language the question is in.
 - Core rejects bad input before any IO.
 
 ### Logging

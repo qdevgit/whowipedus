@@ -10,8 +10,9 @@ from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.ports import HandleRequest
 
-GENERIC_ERROR = "Something went wrong while analyzing this fight. The bot's log has details."
-EMPTY_REPLY = "The analyzer returned an empty reply."
+# Everything the bot posts is in Russian, like the analysis; logs stay in English.
+GENERIC_ERROR = "Не получилось разобрать бой. Подробности в логе бота."
+EMPTY_REPLY = "Анализатор вернул пустой ответ."
 
 log = logging.getLogger(__name__)
 

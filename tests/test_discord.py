@@ -121,14 +121,14 @@ async def test_reply_posts_the_analysis_of_the_question_asked() -> None:
 
 async def test_reply_shows_rejection_messages_but_hides_other_errors() -> None:
     async def rejected(request: AnalyzeRequest) -> AnalysisResult:
-        raise RequestRejected("Report abc123 was not found, or it is private.")
+        raise RequestRejected("Отчёт abc123 не найден, или он приватный.")
 
     async def broken(request: AnalyzeRequest) -> AnalysisResult:
         raise RuntimeError("secret internals")
 
     request = AnalyzeRequest(fight_url="link")
 
-    assert await reply(rejected, request) == "Report abc123 was not found, or it is private."
+    assert await reply(rejected, request) == "Отчёт abc123 не найден, или он приватный."
     assert await reply(broken, request) == GENERIC_ERROR
 
 
@@ -264,8 +264,8 @@ async def test_watch_says_which_report_it_watches_and_how_many_pulls_it_skips() 
     text = await start_watch(watcher("abc123", skipped=5), "link", watching, follow_until_stopped)
 
     assert text == (
-        "👀 Watching report abc123. Each boss pull added to it from now on is analyzed here. "
-        "The 5 pulls already in it are skipped. Use /stop to stop watching."
+        "👀 Отслеживаю отчёт abc123. Каждый новый пулл босса будет разобран здесь. "
+        "Пуллы, которые уже есть в отчёте (5), пропущены. Остановить: /stop."
     )
     assert list(watching) == ["abc123"]
     await stop_all(watching)
@@ -280,11 +280,11 @@ async def test_watching_another_report_stops_the_first_and_the_same_one_is_kept(
     other = await start_watch(watcher("xyz789", skipped=1), "link", watching, follow_until_stopped)
     await asyncio.gather(first, return_exceptions=True)
 
-    assert again == "Already watching report abc123. Use /stop to stop."
+    assert again == "Отчёт abc123 уже отслеживается. Остановить: /stop."
     assert other == (
-        "Stopped watching report abc123.\n👀 Watching report xyz789. Each boss pull added to it "
-        "from now on is analyzed here. The 1 pull already in it is skipped. Use /stop to stop "
-        "watching."
+        "Отслеживание отчёта abc123 остановлено.\n👀 Отслеживаю отчёт xyz789. Каждый новый пулл "
+        "босса будет разобран здесь. Пуллы, которые уже есть в отчёте (1), пропущены. "
+        "Остановить: /stop."
     )
     assert first.cancelled()
     assert list(watching) == ["xyz789"]
@@ -293,7 +293,7 @@ async def test_watching_another_report_stops_the_first_and_the_same_one_is_kept(
 
 async def test_watch_shows_rejections_hides_other_errors_and_keeps_the_watched_report() -> None:
     async def rejected(request: WatchRequest) -> tuple[WatchStarted, AsyncIterator[NewFight]]:
-        raise RequestRejected("Report nope was not found, or it is private.")
+        raise RequestRejected("Отчёт nope не найден, или он приватный.")
 
     async def broken(request: WatchRequest) -> tuple[WatchStarted, AsyncIterator[NewFight]]:
         raise RuntimeError("secret internals")
@@ -304,7 +304,7 @@ async def test_watch_shows_rejections_hides_other_errors_and_keeps_the_watched_r
     rejection = await start_watch(rejected, "link", watching, follow_until_stopped)
     error = await start_watch(broken, "link", watching, follow_until_stopped)
 
-    assert rejection == "Report nope was not found, or it is private."
+    assert rejection == "Отчёт nope не найден, или он приватный."
     assert error == WATCH_ERROR
     assert list(watching) == ["abc123"]
     await stop_all(watching)
@@ -321,7 +321,7 @@ async def test_stop_cancels_the_watch() -> None:
 
     assert task.cancelled()
     assert watching == {}
-    assert NOT_WATCHING == "No report is being watched."
+    assert NOT_WATCHING == "Сейчас ни один отчёт не отслеживается."
 
 
 async def test_a_watch_that_fails_is_dropped_and_its_error_logged(
@@ -353,16 +353,14 @@ async def test_follow_posts_each_new_pull_under_its_title_then_why_it_stopped() 
         posted.append(text)
 
     second = replace(NEW, fight=replace(NEW.fight, id=13), pull=4, url=LINK[:-2] + "13")
-    fights = fights_then(
-        RequestRejected("Report abc123 was not found, or it is private."), NEW, second
-    )
+    fights = fights_then(RequestRejected("Отчёт abc123 не найден, или он приватный."), NEW, second)
 
     await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
 
     assert posted == [
-        f"**Ula'tek** (Mythic), pull 3, wipe: <{LINK}>\n\nAnalysis of fight 12",
-        f"**Ula'tek** (Mythic), pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
-        "Stopped watching report abc123: Report abc123 was not found, or it is private.",
+        f"**Ula'tek** (Mythic), пулл 3, вайп: <{LINK}>\n\nAnalysis of fight 12",
+        f"**Ula'tek** (Mythic), пулл 4, вайп: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
+        "Отслеживание отчёта abc123 остановлено: Отчёт abc123 не найден, или он приватный.",
     ]
 
 
@@ -375,7 +373,9 @@ async def test_follow_hides_the_details_of_an_unexpected_error() -> None:
     fights = fights_then(RuntimeError("secret internals"))
     await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
 
-    assert posted == ["Stopped watching report abc123 after an error. The bot's log has details."]
+    assert posted == [
+        "Отслеживание отчёта abc123 остановлено из-за ошибки. Подробности в логе бота."
+    ]
 
 
 async def test_follow_keeps_watching_after_a_pull_it_could_not_post(
@@ -394,8 +394,8 @@ async def test_follow_keeps_watching_after_a_pull_it_could_not_post(
         await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
 
     assert posted == [
-        f"**Ula'tek** (Mythic), pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
-        "Stopped watching report abc123: gone",
+        f"**Ula'tek** (Mythic), пулл 4, вайп: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
+        "Отслеживание отчёта abc123 остановлено: gone",
     ]
     assert "Could not post fight 12 of report abc123; still watching" in caplog.text
 
@@ -433,5 +433,5 @@ def test_fight_title_shows_the_difficulty_and_outcome_only_when_known_and_escape
     )
     kill = replace(NEW, fight=replace(NEW.fight, kill=True))
 
-    assert fight_title(unknown) == f"**Boss\\_of\\_\\*Doom\\***, pull 3: <{LINK}>"
-    assert fight_title(kill) == f"**Ula'tek** (Mythic), pull 3, kill: <{LINK}>"
+    assert fight_title(unknown) == f"**Boss\\_of\\_\\*Doom\\***, пулл 3: <{LINK}>"
+    assert fight_title(kill) == f"**Ula'tek** (Mythic), пулл 3, кил: <{LINK}>"

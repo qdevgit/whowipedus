@@ -54,8 +54,8 @@ who were often inactive or used no potion or healthstone.
 and don't invent boss mechanics the data doesn't show.
 
 Answer:
-- Write in Russian. Keep player, ability, enemy and phase names exactly as in the data, \
-untranslated.
+- Write in Russian, whether the question is in Russian or English. Keep player, ability, \
+enemy and phase names exactly as in the data, untranslated.
 - The answer is posted as one chat message, so it must be at most {MAX_ANSWER_CHARS} \
 characters, counting spaces and Markdown. Cover the most important problems only.
 - Use Markdown: one short ## heading, a few bullet points with **bold** for the key \

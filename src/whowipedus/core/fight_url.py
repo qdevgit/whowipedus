@@ -11,8 +11,8 @@ from whowipedus.schemas.logs import ReportRef
 HOST = re.compile(r"(?:(?:www|[a-z]{2})\.)?warcraftlogs\.com")
 REPORTS = "https://www.warcraftlogs.com/reports/"
 REPORT_PATH = re.compile(r"/reports/(?P<code>(?:a:)?[A-Za-z0-9]+)/?")
-EXPECTED = f"Expected a link like {REPORTS}<code>?fight=<id>."
-EXPECTED_REPORT = f"Expected a link like {REPORTS}<code>."
+EXPECTED = f"Нужна ссылка вида {REPORTS}<код>?fight=<номер>."
+EXPECTED_REPORT = f"Нужна ссылка вида {REPORTS}<код>."
 
 
 def parse_fight_url(text: str) -> ReportRef:
@@ -56,4 +56,4 @@ def _fight_id(query: str, fragment: str) -> int | None:
         return None
     if value.isascii() and value.isdigit():
         return int(value)
-    raise RequestRejected(f"Unrecognized fight in the link: fight={value}. {EXPECTED}")
+    raise RequestRejected(f"Не понял номер боя в ссылке: fight={value}. {EXPECTED}")
