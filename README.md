@@ -71,11 +71,12 @@ Type `/stats` for statistics over the pulls analyzed in the report watched last,
 - each boss and difficulty: pulls, kills, and the best wipe with how much of the encounter was left and its phase;
 - who died first in a pull most often;
 - who was most often among a pull's first five deaths;
-- which abilities killed those players most often.
+- which abilities killed those players most often;
+- how often each dispellable debuff was dispelled, out of how often it went on players. This counts the whole pull, the wipe included.
 
 The bot keeps the summaries in memory: restarting it loses them. `/watch` of the same report again goes on with the summaries it has.
 
-The cooldowns Claude checks (raid cooldowns, externals, personal defensives, healthstones and health potions, battle res and Bloodlust) are a fixed list of English ability names in [`cooldowns.py`](src/whowipedus/warcraftlogs/cooldowns.py). Add abilities there, and the new health potions each expansion. A link without `fight=` means the last fight in the report.
+The cooldowns Claude checks (raid cooldowns, externals, personal defensives, healthstones and health potions, battle res and Bloodlust, combat and mana potions) are a fixed list of English ability names in [`cooldowns.py`](src/whowipedus/warcraftlogs/cooldowns.py). Add abilities there, and the new potions each expansion. Warcraft Logs' own potion and healthstone counts stay at 0, so they are counted by their casts, and a potion drunk before the pull doesn't show. A channeled cooldown, such as Divine Hymn or Tranquility, counts once, not once per tick. A link without `fight=` means the last fight in the report.
 
 To check fetching and analysis without Discord, run one fight from the terminal. It prints the fight's link and the same analysis the bot would post:
 

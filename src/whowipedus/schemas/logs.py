@@ -62,8 +62,8 @@ class Cooldown:
     """A tracked cooldown (raid, external, personal or utility) and when a player used it."""
 
     ability: str
-    kind: str  # "raid", "external", "personal", "utility"
-    times: tuple[float, ...]
+    kind: str  # "raid", "external", "personal", "utility", "potion"
+    times: tuple[float, ...]  # one per use: a channel's ticks count once
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,8 +78,6 @@ class Player:
     overheal_percent: int
     damage_taken: int
     active_percent: int | None  # share of the fight spent casting or attacking
-    potions: int
-    healthstones: int
     cooldowns: tuple[Cooldown, ...]  # in the order first used
 
 

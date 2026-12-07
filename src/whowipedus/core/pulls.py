@@ -2,7 +2,8 @@
 
 A watch keeps a summary of each pull it analyzed. The summaries of the same boss go into the
 next pull's prompt, so the analyzer can tell a problem that repeats. /stats counts them all up
-with no analyzer: who died first, who was among the first deaths, what killed them.
+with no analyzer: who died first, who was among the first deaths, what killed them, and how
+many debuffs were dispelled.
 """
 
 from collections import Counter
@@ -10,7 +11,7 @@ from collections.abc import Iterable, Sequence
 
 from whowipedus.constants import MAX_PREVIOUS_PULLS, STATS_TOP
 from whowipedus.schemas.logs import BriefDeath, Fight, FightData
-from whowipedus.schemas.pulls import PullSummary
+from whowipedus.schemas.pulls import DispelCount, PullSummary
 
 
 def summarize_pull(data: FightData, pull: int | None) -> PullSummary:
@@ -29,6 +30,9 @@ def summarize_pull(data: FightData, pull: int | None) -> PullSummary:
             BriefDeath(death.player, death.time, death.killing_ability) for death in data.deaths
         ),
         deaths=len(data.deaths) + len(data.later_deaths),
+        dispels=tuple(
+            DispelCount(dispel.ability, dispel.applied, dispel.dispelled) for dispel in data.dispels
+        ),
     )
 
 
@@ -65,6 +69,8 @@ def pull_stats(code: str, pulls: Sequence[PullSummary]) -> str:
             "**Чаще всех среди первых смертей пулла**\n" + _top_lines(among_first),
             "**Чаще всего убивало первых**\n" + _top_lines(killers),
         ]
+    if dispels := _dispel_lines(pulls):
+        sections.append("**Диспелы** (снято из наложенных)\n" + "\n".join(dispels))
     return "\n\n".join(sections)
 
 
@@ -90,3 +96,18 @@ def _boss_line(boss: str, difficulty: str | None, pulls: Sequence[PullSummary]) 
 
 def _top_lines(counts: Counter[str]) -> str:
     return "\n".join(f"- {name}: {count}" for name, count in counts.most_common(STATS_TOP))
+
+
+def _dispel_lines(pulls: Sequence[PullSummary]) -> list[str]:
+    """One line per dispellable debuff over all the pulls, the most applied first."""
+    applied: Counter[str] = Counter()
+    dispelled: Counter[str] = Counter()
+    for pull in pulls:
+        for dispel in pull.dispels:
+            applied[dispel.ability] += dispel.applied
+            dispelled[dispel.ability] += dispel.dispelled
+    return [
+        f"- {ability}: {dispelled[ability]} из {count}"
+        for ability, count in applied.most_common()
+        if count
+    ]

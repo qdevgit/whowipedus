@@ -36,10 +36,11 @@ fight_left is how much of the whole encounter was left, counting all phases. pha
 when each phase started.
 - players: tanks, then healers, then dps, with spec and item level. dps and hps are over the \
 whole fight. active_percent is the share of the fight they spent casting or attacking. \
-potions and healthstones are how many they used. cooldowns are the tracked cooldowns they \
-used and when: raid (raid-wide defensives and healing), external (cast on another player), \
-personal (their own defensives, healthstones, health potions) and utility (battle res, \
-Bloodlust, movement). Cooldowns that are not listed were not used.
+cooldowns are the tracked cooldowns they used and when, one time per use: raid (raid-wide \
+defensives and healing), external (cast on another player), personal (their own defensives, \
+healthstones, health potions), utility (battle res, Bloodlust, movement) and potion (combat \
+and mana potions). Cooldowns that are not listed were not used, but a potion drunk before \
+the pull doesn't show.
 - deaths: the first deaths, in time order, with the killing ability, overkill, the damage taken \
 by ability and the healing received in Warcraft Logs' death recap window, and the last hits.
 - later_deaths: the deaths after those, with only who died, when and the killing ability. On a \
@@ -53,7 +54,8 @@ interrupted. dispels: debuffs players can dispel, how many were dispelled, and b
 - damage_to_enemies: the damage the raid dealt to each enemy.
 - Earlier pulls, if given after the fight data, are short summaries of this boss's earlier \
 pulls in the same raid, oldest first: pull number, kill, duration, how much of the encounter \
-was left, the last phase reached, the first deaths and the number of deaths.
+was left, the last phase reached, the first deaths, the number of deaths, and how often \
+each dispellable debuff was applied and dispelled.
 
 How to analyze:
 - The end of a wipe is noise. Once two players have died in the fight's last 30 seconds, \
