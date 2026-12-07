@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from whowipedus.constants import DEFAULT_ANALYZER
@@ -57,6 +59,10 @@ async def must_not_fetch(ref: ReportRef) -> FightData:
     raise AssertionError("fetched")
 
 
+async def no_kills(ref: ReportRef) -> FightData | None:
+    raise AssertionError("a fight with no reference kills fetched one")
+
+
 async def echo_analyze(prompt: Prompt) -> AnalysisResult:
     return AnalysisResult(analyzer=AnalyzerName.CLAUDE, model="none", text=prompt.user)
 
@@ -65,7 +71,10 @@ async def test_sends_question_and_fight_data_to_the_default_analyzer() -> None:
     request = AnalyzeRequest(fight_url=URL, question="Why did Tankadin die?")
 
     analysis = await run_analysis(
-        request, fetch_fight=fake_fetch, analyzers={DEFAULT_ANALYZER: echo_analyze}
+        request,
+        fetch_fight=fake_fetch,
+        fetch_reference=no_kills,
+        analyzers={DEFAULT_ANALYZER: echo_analyze},
     )
 
     text = analysis.result.text
@@ -79,7 +88,10 @@ async def test_returns_the_fight_links_and_its_summary() -> None:
     request = AnalyzeRequest(fight_url=URL, pull=4)
 
     analysis = await run_analysis(
-        request, fetch_fight=fake_fetch, analyzers={DEFAULT_ANALYZER: echo_analyze}
+        request,
+        fetch_fight=fake_fetch,
+        fetch_reference=no_kills,
+        analyzers={DEFAULT_ANALYZER: echo_analyze},
     )
 
     assert analysis.url == URL
@@ -110,7 +122,10 @@ async def test_sends_the_earlier_pulls_of_the_same_boss_only() -> None:
     request = AnalyzeRequest(fight_url=URL, previous=previous)
 
     analysis = await run_analysis(
-        request, fetch_fight=fake_fetch, analyzers={DEFAULT_ANALYZER: echo_analyze}
+        request,
+        fetch_fight=fake_fetch,
+        fetch_reference=no_kills,
+        analyzers={DEFAULT_ANALYZER: echo_analyze},
     )
 
     _, pulls = analysis.result.text.split("Earlier pulls of this boss, oldest first (JSON):\n")
@@ -126,7 +141,10 @@ async def test_rejects_unconfigured_analyzer_before_fetching() -> None:
 
     with pytest.raises(RequestRejected, match="'openai' не настроен; настроены: claude"):
         await run_analysis(
-            request, fetch_fight=must_not_fetch, analyzers={AnalyzerName.CLAUDE: echo_analyze}
+            request,
+            fetch_fight=must_not_fetch,
+            fetch_reference=no_kills,
+            analyzers={AnalyzerName.CLAUDE: echo_analyze},
         )
 
 
@@ -135,5 +153,51 @@ async def test_rejects_bad_link_before_fetching() -> None:
 
     with pytest.raises(RequestRejected):
         await run_analysis(
-            request, fetch_fight=must_not_fetch, analyzers={AnalyzerName.CLAUDE: echo_analyze}
+            request,
+            fetch_fight=must_not_fetch,
+            fetch_reference=no_kills,
+            analyzers={AnalyzerName.CLAUDE: echo_analyze},
         )
+
+
+async def test_compares_with_the_reference_kills_that_can_be_fetched() -> None:
+    kill = replace(
+        FIGHT_DATA, report_code="kill1", fight=replace(FIGHT_DATA.fight, id=5, kill=True)
+    )
+    asked: list[ReportRef] = []
+
+    async def fetch_reference(ref: ReportRef) -> FightData | None:
+        asked.append(ref)
+        return kill if ref.code == "kill1" else None
+
+    references = {
+        (1, "Mythic"): (ReportRef("kill1", 5), ReportRef("abc123", 7), ReportRef("gone", 2)),
+        (1, "Heroic"): (ReportRef("heroic", 1),),
+    }
+
+    analysis = await run_analysis(
+        AnalyzeRequest(fight_url=URL),
+        fetch_fight=fake_fetch,
+        fetch_reference=fetch_reference,
+        analyzers={DEFAULT_ANALYZER: echo_analyze},
+        references=references,
+    )
+
+    assert asked == [ReportRef("kill1", 5), ReportRef("gone", 2)]  # not the fight itself
+    _, reference = analysis.result.text.split("Reference kills of this boss (JSON):\n")
+    assert reference.startswith('{"kills":1,"window":305.0,')
+
+
+async def test_leaves_the_reference_out_when_no_kill_can_be_fetched() -> None:
+    async def fetch_reference(ref: ReportRef) -> FightData | None:
+        return None
+
+    analysis = await run_analysis(
+        AnalyzeRequest(fight_url=URL),
+        fetch_fight=fake_fetch,
+        fetch_reference=fetch_reference,
+        analyzers={DEFAULT_ANALYZER: echo_analyze},
+        references={(1, "Mythic"): (ReportRef("gone", 2),)},
+    )
+
+    assert "Reference kills" not in analysis.result.text

@@ -1,4 +1,5 @@
-"""Step 1 of the bot, data fetching: builds the FetchFight and ListFights ports from Settings.
+"""Step 1 of the bot, data fetching: builds the FetchFight, FetchReference and ListFights ports
+from Settings.
 
 Composition code, not an adapter: it may import config and this package's modules, and no
 adapter imports it.
@@ -12,7 +13,7 @@ import httpx
 
 from whowipedus.config import Settings
 from whowipedus.schemas.logs import FightData, FightListing, ReportRef
-from whowipedus.schemas.ports import FetchFight, ListFights
+from whowipedus.schemas.ports import FetchFight, FetchReference, ListFights
 from whowipedus.warcraftlogs.client import fetch_token
 from whowipedus.warcraftlogs.fetch import fetch_fight, list_fights
 
@@ -36,6 +37,34 @@ async def wcl_token(http: httpx.AsyncClient, settings: Settings) -> str:
 def fight_fetcher(http: httpx.AsyncClient, token: str) -> FetchFight:
     """A FetchFight bound to `http` and `token`. Use it while `http` is open."""
     return logged_fetch(partial(fetch_fight, http=http, token=token))
+
+
+def reference_fetcher(http: httpx.AsyncClient, token: str) -> FetchReference:
+    """A FetchReference bound to `http` and `token`. Use it while `http` is open."""
+    return kept_kills(partial(fetch_fight, http=http, token=token))
+
+
+def kept_kills(fetch: FetchFight) -> FetchReference:
+    """Wrap a FetchFight for reference kills: each kill is fetched once and kept while the bot
+    runs, since it doesn't change. A kill that can't be fetched is logged and left out, and
+    fetched again the next time it is asked for."""
+    kept: dict[ReportRef, FightData] = {}
+
+    async def fetch_kill(ref: ReportRef) -> FightData | None:
+        if ref in kept:
+            return kept[ref]
+        try:
+            data = await fetch(ref)
+        except Exception as error:
+            log.warning(
+                "Could not fetch reference kill %s fight %s: %r", ref.code, ref.fight_id, error
+            )
+            return None
+        log.info("Fetched reference kill %s fight %s (%s)", ref.code, ref.fight_id, data.fight.name)
+        kept[ref] = data
+        return data
+
+    return fetch_kill
 
 
 def fight_lister(http: httpx.AsyncClient, token: str) -> ListFights:

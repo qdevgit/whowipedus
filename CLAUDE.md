@@ -32,6 +32,9 @@ channels/discord.run            `/check url:<link> [question:<text>]` in the cha
     core.fight_url              link -> ReportRef (code, fight id)
     FetchFight port             = warcraftlogs.fetch.fetch_fight            -> FightData
     core.pulls.same_boss        the request's earlier pulls of this boss -> into the prompt
+    FetchReference port         = warcraftlogs.wiring.kept_kills(fetch_fight), each kill kept
+                                  -> the boss's kills in constants.REFERENCE_KILLS
+    core.reference.compare_with_kills   FightData + kills -> ReferenceComparison -> into the prompt
     core.prompts.build_prompt   constants' prompt + FightData + earlier pulls as JSON -> Prompt
     Analyze port                = analyzers/claude_terminal.analyze         -> AnalysisResult
     core.pulls.summarize_pull   FightData -> PullSummary
@@ -72,8 +75,8 @@ Ports are defined in `schemas/ports.py`. The wiring happens only in the composit
 
 The bot wires a request in three separate steps, so each can run without the next:
 
-1. data fetching: `warcraftlogs/wiring.py` (`http_client`, `wcl_token`, `fight_fetcher`, `fight_lister`) gives a `FetchFight` and a `ListFights` bound to the HTTP client and a WCL token. `wcl-fetch` uses `fight_fetcher` too;
-2. analysis: `analyzers/wiring.py` (`build_analyzers`) gives the configured analyzers, and `_analysis_handler` in `__main__.py` binds them and `FetchFight` into `HandleRequest`. `_report_watcher` in `__main__.py` binds `ListFights` into `WatchReport`;
+1. data fetching: `warcraftlogs/wiring.py` (`http_client`, `wcl_token`, `fight_fetcher`, `reference_fetcher`, `fight_lister`) gives a `FetchFight`, a `FetchReference` and a `ListFights` bound to the HTTP client and a WCL token. `wcl-fetch` uses `fight_fetcher` too;
+2. analysis: `analyzers/wiring.py` (`build_analyzers`) gives the configured analyzers, and `_analysis_handler` in `__main__.py` binds them, `FetchFight` and `FetchReference` into `HandleRequest`. `_report_watcher` in `__main__.py` binds `ListFights` into `WatchReport`;
 3. channel communication: `channels/wiring.py` (`run_channels`) serves both, and `core.pulls.pull_stats` as the `PullStats` port, on every configured channel.
 
 `__main__.py` holds only the commands. `whowipedus` (or `whowipedus bot`) runs all three steps. `whowipedus check <link>` runs steps 1 and 2 for one fight and prints its link and the analysis, with no chat channel: use it to verify fetching and analysis end to end.
@@ -180,6 +183,20 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
   - the damage done to each enemy.
 - Damage-taken tables list only the top 5 players per ability, so `mapping/events.py` adds up the per-player shares from the damage events itself.
 - To look at real report data, run `wcl-fetch`.
+
+### Reference kills
+
+`constants.REFERENCE_KILLS` lists, by (encounter id, difficulty), kills of a boss by other raids. Each pull of that boss is compared with them (`core/reference.py`), and the comparison goes into the prompt after the fight data. The analyzer doesn't know the mechanics of a boss newer than its training, and without a reference it guesses them: what to kill first, what to avoid. A kill shows what a raid that handles the mechanics does. Many bosses run on a fixed timeline, so a kill's times match a pull's within a few seconds, whatever the raid's players.
+
+The comparison covers each kill's first seconds up to the pull's duration and `REFERENCE_MARGIN_SECONDS`:
+- enemy casts, and damage to players, that no kill has: they usually punish a failed mechanic;
+- each kill's raid cooldowns and deaths in that window;
+- hits a player took from an ability per enemy cast of it, not per minute, so a short wipe compares with a whole kill. Only abilities that some player took more than `HIT_RATE_MARGIN` times as often as anyone in the kills are listed;
+- dispels, against the kills'.
+
+`kept_kills` in `warcraftlogs/wiring.py` fetches each kill once while the bot runs, for about 15 API points. A kill that can't be fetched is logged and left out, and the analysis goes on without it. The comparison adds about 2 KB to the prompt.
+
+To add a boss's references, take two or three public kills on its difficulty. Check with `wcl-fetch` that they are different kills: two logs of the same kill, recorded by two players, have the same players. The encounter id is `fight.encounter_id` in `wcl-fetch` output.
 
 ## Testing
 

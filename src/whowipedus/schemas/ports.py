@@ -16,6 +16,10 @@ from whowipedus.schemas.watch import NewFight, WatchStarted
 # Driven port, implemented by whowipedus.warcraftlogs.
 type FetchFight = Callable[[ReportRef], Awaitable[FightData]]
 
+# Driven port, implemented by whowipedus.warcraftlogs: a reference kill, kept once fetched, or
+# None when it can't be fetched.
+type FetchReference = Callable[[ReportRef], Awaitable[FightData | None]]
+
 # Driven port, implemented by whowipedus.warcraftlogs: a report's boss pulls, given its code.
 type ListFights = Callable[[str], Awaitable[tuple[FightListing, ...]]]
 
