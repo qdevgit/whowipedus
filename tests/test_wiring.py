@@ -34,6 +34,7 @@ async def test_logged_fetch_returns_the_data_and_logs_a_summary(
         ),
         players=(),
         deaths=(),
+        later_deaths=(),
         damage_taken=(),
         enemy_casts=(),
         debuffs=(),

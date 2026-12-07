@@ -1,4 +1,4 @@
-"""Parse a Warcraft Logs link into a ReportRef or a report code, and build a fight's link."""
+"""Parse a Warcraft Logs link into a ReportRef or a report code, and build a fight's links."""
 
 import re
 from urllib.parse import SplitResult, parse_qs, urlsplit
@@ -11,8 +11,8 @@ from whowipedus.schemas.logs import ReportRef
 HOST = re.compile(r"(?:(?:www|[a-z]{2})\.)?warcraftlogs\.com")
 REPORTS = "https://www.warcraftlogs.com/reports/"
 REPORT_PATH = re.compile(r"/reports/(?P<code>(?:a:)?[A-Za-z0-9]+)/?")
-EXPECTED = f"Expected a link like {REPORTS}<code>?fight=<id>."
-EXPECTED_REPORT = f"Expected a link like {REPORTS}<code>."
+EXPECTED = f"Нужна ссылка вида {REPORTS}<код>?fight=<номер>."
+EXPECTED_REPORT = f"Нужна ссылка вида {REPORTS}<код>."
 
 
 def parse_fight_url(text: str) -> ReportRef:
@@ -33,6 +33,11 @@ def parse_report_url(text: str) -> str:
 def fight_link(code: str, fight_id: int) -> str:
     """The link to one fight of a report, as parse_fight_url reads it."""
     return f"{REPORTS}{code}?fight={fight_id}"
+
+
+def deaths_link(code: str, fight_id: int) -> str:
+    """The link to the deaths of one fight of a report."""
+    return f"{fight_link(code, fight_id)}&type=deaths"
 
 
 def _split(text: str) -> SplitResult:
@@ -56,4 +61,4 @@ def _fight_id(query: str, fragment: str) -> int | None:
         return None
     if value.isascii() and value.isdigit():
         return int(value)
-    raise RequestRejected(f"Unrecognized fight in the link: fight={value}. {EXPECTED}")
+    raise RequestRejected(f"Не понял номер боя в ссылке: fight={value}. {EXPECTED}")

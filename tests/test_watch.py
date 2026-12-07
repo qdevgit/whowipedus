@@ -143,23 +143,23 @@ async def test_stops_after_too_many_failed_listings_in_a_row() -> None:
 
 
 async def test_stops_when_the_report_becomes_unreadable() -> None:
-    list_fights = lister((), RequestRejected("Report abc123 was not found, or it is private."))
+    list_fights = lister((), RequestRejected("Отчёт abc123 не найден, или он приватный."))
 
     _, fights = await watch_report(WatchRequest(URL), list_fights=list_fights, poll_seconds=0)
 
-    with pytest.raises(RequestRejected, match="not found"):
+    with pytest.raises(RequestRejected, match="не найден"):
         await anext(fights)
 
 
 async def test_rejects_a_report_it_cannot_read() -> None:
-    list_fights = lister(RequestRejected("Report abc123 was not found, or it is private."))
+    list_fights = lister(RequestRejected("Отчёт abc123 не найден, или он приватный."))
 
-    with pytest.raises(RequestRejected, match="not found"):
+    with pytest.raises(RequestRejected, match="не найден"):
         await watch_report(WatchRequest(URL), list_fights=list_fights, poll_seconds=0)
 
 
 async def test_rejects_a_bad_link_before_listing() -> None:
-    with pytest.raises(RequestRejected, match="Expected a link"):
+    with pytest.raises(RequestRejected, match="Нужна ссылка"):
         await watch_report(
             WatchRequest("https://example.com/reports/abc123"), list_fights=must_not_list
         )

@@ -8,8 +8,8 @@ without the next:
 2. analysis: `analyzers.wiring.build_analyzers` gives the configured Analyze ports, and
    `_analysis_handler` binds them and FetchFight into core's use case, the HandleRequest port.
    `_report_watcher` binds ListFights into core's other use case, the WatchReport port;
-3. channel communication: `channels.wiring.run_channels` serves both on every configured
-   channel.
+3. channel communication: `channels.wiring.run_channels` serves both, and core's pull
+   statistics (the PullStats port), on every configured channel.
 
 `whowipedus` (or `whowipedus bot`) runs all three. `whowipedus check <link>` runs steps 1 and 2
 for one fight and prints the analysis, with no chat channel involved.
@@ -26,9 +26,10 @@ from whowipedus.channels.wiring import run_channels
 from whowipedus.config import Settings, load_settings
 from whowipedus.constants import DEFAULT_ANALYZER
 from whowipedus.core.pipeline import run_analysis
+from whowipedus.core.pulls import pull_stats
 from whowipedus.core.watch import watch_report
 from whowipedus.logging_config import configure_logging
-from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName
+from whowipedus.schemas.analysis import AnalyzerName, FightAnalysis
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.ports import Analyze, FetchFight, HandleRequest, ListFights, WatchReport
@@ -55,12 +56,13 @@ async def _serve(settings: Settings, analyzers: dict[AnalyzerName, Analyze]) -> 
             settings,
             _analysis_handler(fight_fetcher(http, token), analyzers),
             _report_watcher(fight_lister(http, token)),
+            pull_stats,
         )
 
 
 async def _check(
     settings: Settings, analyzers: dict[AnalyzerName, Analyze], request: AnalyzeRequest
-) -> AnalysisResult:
+) -> FightAnalysis:
     """One analysis without any chat channel: steps 1 and 2."""
     log.info("check from the terminal: %r (question: %r)", request.fight_url, request.question)
     async with http_client() as http:
@@ -109,10 +111,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command == "check":
         request = AnalyzeRequest(fight_url=args.url, question=args.question)
         try:
-            result = asyncio.run(_check(settings, analyzers, request))
+            analysis = asyncio.run(_check(settings, analyzers, request))
         except RequestRejected as error:
             raise SystemExit(str(error)) from None
-        print(result.text)
+        print(f"{analysis.url}\n\n{analysis.result.text}")
     else:
         asyncio.run(_serve(settings, analyzers))
 

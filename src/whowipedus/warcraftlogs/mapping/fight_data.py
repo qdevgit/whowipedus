@@ -41,11 +41,13 @@ def map_fight_data(
     friendly = friendly_ids(actors)
     player_ids = set(raw_fight.get("friendlyPlayers") or [])
     cooldowns = cooldown_casts(casts, player_ids, pet_owners(actors), abilities, start)
+    deaths, later_deaths = map_deaths(tables["deaths"], player_ids, names, start)
     return FightData(
         report_code=code,
         fight=fight,
         players=map_players(actors, player_ids, tables, fight.duration, cooldowns),
-        deaths=map_deaths(tables["deaths"], player_ids, names, start),
+        deaths=deaths,
+        later_deaths=later_deaths,
         damage_taken=map_damage_taken(damage_taken, player_ids, friendly, names, abilities),
         enemy_casts=map_enemy_casts(enemy_casts, friendly, names, abilities, start),
         debuffs=map_debuffs(debuffs, player_ids, friendly, names, abilities, start),

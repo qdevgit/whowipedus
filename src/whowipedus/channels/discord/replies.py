@@ -1,35 +1,70 @@
-"""Run an analysis request, turn its outcome into Discord's Markdown, and post it."""
+"""Run an analysis request, turn its outcome into Discord's Markdown, and post it under a line
+with the fight's links."""
 
 import logging
 
 import discord
 
-from whowipedus.channels.discord.markdown import to_discord
+from whowipedus.channels.discord.markdown import escape, to_discord
 from whowipedus.channels.discord.split import MESSAGE_LIMIT, split_message
+from whowipedus.schemas.analysis import FightAnalysis
 from whowipedus.schemas.commands import AnalyzeRequest
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.ports import HandleRequest
 
-GENERIC_ERROR = "Something went wrong while analyzing this fight. The bot's log has details."
-EMPTY_REPLY = "The analyzer returned an empty reply."
+# Everything the bot posts is in Russian, like the analysis; logs stay in English.
+GENERIC_ERROR = "Не получилось разобрать бой. Подробности в логе бота."
+EMPTY_REPLY = "Анализатор вернул пустой ответ."
+
+# What `reply` posts, and the analysis when there is one.
+type Reply = tuple[str, FightAnalysis | None]
 
 log = logging.getLogger(__name__)
 
 
-async def reply(handle: HandleRequest, url: str) -> str:
-    """Run the request and turn its outcome into the text to post."""
+async def reply(handle: HandleRequest, request: AnalyzeRequest) -> Reply:
+    """Run the request and turn its outcome into the text to post, and the analysis if any."""
     try:
-        result = await handle(AnalyzeRequest(fight_url=url))
+        analysis = await handle(request)
     except RequestRejected as error:
-        log.info("Rejected %r: %s", url, error)
-        return str(error)
+        log.info("Rejected %r: %s", request.fight_url, error)
+        return str(error), None
     except Exception:
-        log.exception("Analysis failed for %s", url)
-        return GENERIC_ERROR
-    return _discord_text(result.text) or EMPTY_REPLY
+        log.exception("Analysis failed for %s", request.fight_url)
+        return GENERIC_ERROR, None
+    return discord_text(analysis.result.text) or EMPTY_REPLY, analysis
 
 
-def _discord_text(markdown: str) -> str:
+def analysis_title(analysis: FightAnalysis) -> str:
+    """The line above an analysis: the boss, the difficulty, the pull if known, the outcome, and
+    links to the fight and its deaths, to check the answer by hand."""
+    pull = analysis.pull
+    fight = title(pull.boss, pull.difficulty, pull.pull, pull.kill, pull.fight_left, analysis.url)
+    return f"{fight} · смерти: <{analysis.deaths_url}>"
+
+
+def title(
+    boss: str,
+    difficulty: str | None,
+    pull: int | None,
+    kill: bool | None,
+    left: float | None,
+    url: str,
+) -> str:
+    """The boss, the difficulty, the pull, the outcome and the link, each when known. The angle
+    brackets keep Discord from showing a preview of the link."""
+    name = f"**{escape(boss)}**" + ("" if difficulty is None else f" ({difficulty})")
+    parts = [name]
+    if pull is not None:
+        parts.append(f"пулл {pull}")
+    if kill:
+        parts.append("кил")
+    elif kill is False:
+        parts.append("вайп" if left is None else f"вайп на {left:.1f}%")
+    return f"{', '.join(parts)}: <{url}>"
+
+
+def discord_text(markdown: str) -> str:
     """The answer in the Markdown Discord shows, or as it is if that conversion fails."""
     try:
         text, notes = to_discord(markdown)

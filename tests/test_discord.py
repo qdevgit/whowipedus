@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections import deque
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Coroutine, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -9,23 +9,27 @@ import pytest
 
 pytest.importorskip("discord")
 
-from whowipedus.channels.discord.replies import GENERIC_ERROR, reply
+from whowipedus.channels.discord.replies import GENERIC_ERROR, analysis_title, reply
 from whowipedus.channels.discord.split import split_message
 from whowipedus.channels.discord.turns import Turns, in_turn, quiet
 from whowipedus.channels.discord.watching import (
+    NO_STATS,
     NOT_WATCHING,
     WATCH_ERROR,
+    Histories,
     Watching,
     fight_title,
     follow,
     start_watch,
+    stats_text,
     stop_watching,
 )
-from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName
+from whowipedus.schemas.analysis import AnalysisResult, AnalyzerName, FightAnalysis
 from whowipedus.schemas.commands import AnalyzeRequest, WatchRequest
 from whowipedus.schemas.errors import RequestRejected
 from whowipedus.schemas.logs import FightListing
 from whowipedus.schemas.ports import WatchReport
+from whowipedus.schemas.pulls import PullSummary
 from whowipedus.schemas.watch import NewFight, WatchStarted
 
 LINK = "https://www.warcraftlogs.com/reports/abc123?fight=12"
@@ -36,6 +40,26 @@ NEW = NewFight(
     pull=3,
     url=LINK,
 )
+
+
+def analysis(
+    text: str, url: str = LINK, pull: int | None = 3, left: float | None = None
+) -> FightAnalysis:
+    summary = PullSummary(
+        fight_id=int(url.rsplit("=", 1)[1]),
+        encounter_id=1,
+        boss="Ula'tek",
+        difficulty="Mythic",
+        pull=pull,
+        kill=False,
+        duration=100.0,
+        fight_left=left,
+        phase=None,
+        first_deaths=(),
+        deaths=0,
+    )
+    result = AnalysisResult(AnalyzerName.CLAUDE_TERMINAL, "m", text)
+    return FightAnalysis(result, summary, url, f"{url}&type=deaths")
 
 
 def test_split_keeps_short_text_whole() -> None:
@@ -109,30 +133,37 @@ def test_split_closes_and_reopens_a_code_block_in_a_quote_or_list_item(
     assert all(chunk.endswith(f"\n{indent}```") for chunk in chunks[:-1])
 
 
-async def test_reply_posts_the_analysis() -> None:
-    async def handle(request: AnalyzeRequest) -> AnalysisResult:
-        return AnalysisResult(analyzer=AnalyzerName.CLAUDE, model="m", text=request.fight_url)
+async def test_reply_posts_the_analysis_of_the_question_asked() -> None:
+    answer = analysis("ответ")
 
-    assert await reply(handle, "link") == "link"
+    async def handle(request: AnalyzeRequest) -> FightAnalysis:
+        assert request.question == "почему лёг танк?"
+        return answer
+
+    request = AnalyzeRequest(fight_url=LINK, question="почему лёг танк?")
+
+    assert await reply(handle, request) == ("ответ", answer)
 
 
 async def test_reply_shows_rejection_messages_but_hides_other_errors() -> None:
-    async def rejected(request: AnalyzeRequest) -> AnalysisResult:
-        raise RequestRejected("Report abc123 was not found, or it is private.")
+    async def rejected(request: AnalyzeRequest) -> FightAnalysis:
+        raise RequestRejected("Отчёт abc123 не найден, или он приватный.")
 
-    async def broken(request: AnalyzeRequest) -> AnalysisResult:
+    async def broken(request: AnalyzeRequest) -> FightAnalysis:
         raise RuntimeError("secret internals")
 
-    assert await reply(rejected, "link") == "Report abc123 was not found, or it is private."
-    assert await reply(broken, "link") == GENERIC_ERROR
+    request = AnalyzeRequest(fight_url="link")
+
+    assert await reply(rejected, request) == ("Отчёт abc123 не найден, или он приватный.", None)
+    assert await reply(broken, request) == (GENERIC_ERROR, None)
 
 
 async def test_reply_logs_a_rejection(caplog: pytest.LogCaptureFixture) -> None:
-    async def rejected(request: AnalyzeRequest) -> AnalysisResult:
+    async def rejected(request: AnalyzeRequest) -> FightAnalysis:
         raise RequestRejected("Expected a link like ...")
 
     with caplog.at_level(logging.INFO):
-        await reply(rejected, "not a link")
+        await reply(rejected, AnalyzeRequest(fight_url="not a link"))
 
     assert "Rejected 'not a link': Expected a link like ..." in caplog.text
 
@@ -259,8 +290,8 @@ async def test_watch_says_which_report_it_watches_and_how_many_pulls_it_skips() 
     text = await start_watch(watcher("abc123", skipped=5), "link", watching, follow_until_stopped)
 
     assert text == (
-        "👀 Watching report abc123. Each boss pull added to it from now on is analyzed here. "
-        "The 5 pulls already in it are skipped. Use /stop to stop watching."
+        "👀 Отслеживаю отчёт abc123. Каждый новый пулл босса будет разобран здесь. "
+        "Пуллы, которые уже есть в отчёте (5), пропущены. Остановить: /stop."
     )
     assert list(watching) == ["abc123"]
     await stop_all(watching)
@@ -275,11 +306,11 @@ async def test_watching_another_report_stops_the_first_and_the_same_one_is_kept(
     other = await start_watch(watcher("xyz789", skipped=1), "link", watching, follow_until_stopped)
     await asyncio.gather(first, return_exceptions=True)
 
-    assert again == "Already watching report abc123. Use /stop to stop."
+    assert again == "Отчёт abc123 уже отслеживается. Остановить: /stop."
     assert other == (
-        "Stopped watching report abc123.\n👀 Watching report xyz789. Each boss pull added to it "
-        "from now on is analyzed here. The 1 pull already in it is skipped. Use /stop to stop "
-        "watching."
+        "Отслеживание отчёта abc123 остановлено.\n👀 Отслеживаю отчёт xyz789. Каждый новый пулл "
+        "босса будет разобран здесь. Пуллы, которые уже есть в отчёте (1), пропущены. "
+        "Остановить: /stop."
     )
     assert first.cancelled()
     assert list(watching) == ["xyz789"]
@@ -288,7 +319,7 @@ async def test_watching_another_report_stops_the_first_and_the_same_one_is_kept(
 
 async def test_watch_shows_rejections_hides_other_errors_and_keeps_the_watched_report() -> None:
     async def rejected(request: WatchRequest) -> tuple[WatchStarted, AsyncIterator[NewFight]]:
-        raise RequestRejected("Report nope was not found, or it is private.")
+        raise RequestRejected("Отчёт nope не найден, или он приватный.")
 
     async def broken(request: WatchRequest) -> tuple[WatchStarted, AsyncIterator[NewFight]]:
         raise RuntimeError("secret internals")
@@ -299,7 +330,7 @@ async def test_watch_shows_rejections_hides_other_errors_and_keeps_the_watched_r
     rejection = await start_watch(rejected, "link", watching, follow_until_stopped)
     error = await start_watch(broken, "link", watching, follow_until_stopped)
 
-    assert rejection == "Report nope was not found, or it is private."
+    assert rejection == "Отчёт nope не найден, или он приватный."
     assert error == WATCH_ERROR
     assert list(watching) == ["abc123"]
     await stop_all(watching)
@@ -316,7 +347,7 @@ async def test_stop_cancels_the_watch() -> None:
 
     assert task.cancelled()
     assert watching == {}
-    assert NOT_WATCHING == "No report is being watched."
+    assert NOT_WATCHING == "Сейчас ни один отчёт не отслеживается."
 
 
 async def test_a_watch_that_fails_is_dropped_and_its_error_logged(
@@ -335,30 +366,81 @@ async def test_a_watch_that_fails_is_dropped_and_its_error_logged(
     assert "Watching report abc123 failed" in caplog.text
 
 
-async def analysis_of(request: AnalyzeRequest) -> AnalysisResult:
-    return AnalysisResult(
-        AnalyzerName.CLAUDE_TERMINAL, "m", f"Analysis of fight {request.fight_url[-2:]}"
-    )
+async def analysis_of(request: AnalyzeRequest) -> FightAnalysis:
+    url = request.fight_url
+    return analysis(f"Analysis of fight {url[-2:]}", url, request.pull)
 
 
-async def test_follow_posts_each_new_pull_under_its_title_then_why_it_stopped() -> None:
+SECOND_LINK = LINK[:-2] + "13"
+SECOND = replace(NEW, fight=replace(NEW.fight, id=13), pull=4, url=SECOND_LINK)
+
+
+def heading(url: str, pull: int) -> str:
+    return f"**Ula'tek** (Mythic), пулл {pull}, вайп: <{url}> · смерти: <{url}&type=deaths>"
+
+
+async def test_follow_posts_each_new_pull_under_its_links_then_why_it_stopped() -> None:
+    posted: list[str] = []
+    seen: list[AnalyzeRequest] = []
+
+    async def post(text: str) -> None:
+        posted.append(text)
+
+    async def handle(request: AnalyzeRequest) -> FightAnalysis:
+        seen.append(request)
+        return await analysis_of(request)
+
+    fights = fights_then(RequestRejected("Отчёт abc123 не найден, или он приватный."), NEW, SECOND)
+    histories: Histories = {}
+
+    await follow("abc123", fights, handle=handle, turns=deque(), post=post, histories=histories)
+
+    assert posted == [
+        f"{heading(LINK, 3)}\n\nAnalysis of fight 12",
+        f"{heading(SECOND_LINK, 4)}\n\nAnalysis of fight 13",
+        "Отслеживание отчёта abc123 остановлено: Отчёт abc123 не найден, или он приватный.",
+    ]
+    assert [request.pull for request in seen] == [3, 4]
+    assert [len(request.previous) for request in seen] == [0, 1]
+    assert [pull.fight_id for pull in histories["abc123"]] == [12, 13]
+
+
+async def test_follow_keeps_no_summary_of_a_pull_whose_analysis_failed() -> None:
     posted: list[str] = []
 
     async def post(text: str) -> None:
         posted.append(text)
 
-    second = replace(NEW, fight=replace(NEW.fight, id=13), pull=4, url=LINK[:-2] + "13")
-    fights = fights_then(
-        RequestRejected("Report abc123 was not found, or it is private."), NEW, second
-    )
+    async def broken(request: AnalyzeRequest) -> FightAnalysis:
+        raise RuntimeError("Warcraft Logs is down")
 
-    await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
+    histories: Histories = {"abc123": []}
+    fights = fights_then(RequestRejected("gone"), NEW)
 
-    assert posted == [
-        f"**Ula'tek** (Mythic), pull 3, wipe: <{LINK}>\n\nAnalysis of fight 12",
-        f"**Ula'tek** (Mythic), pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
-        "Stopped watching report abc123: Report abc123 was not found, or it is private.",
-    ]
+    await follow("abc123", fights, handle=broken, turns=deque(), post=post, histories=histories)
+
+    assert posted[0] == f"**Ula'tek** (Mythic), пулл 3, вайп: <{LINK}>\n\n{GENERIC_ERROR}"
+    assert histories == {"abc123": []}
+
+
+async def test_follow_goes_on_with_the_history_of_a_report_watched_again() -> None:
+    old = analysis("", LINK).pull
+    histories: Histories = {"abc123": [old], "xyz789": []}
+    seen: list[AnalyzeRequest] = []
+
+    async def handle(request: AnalyzeRequest) -> FightAnalysis:
+        seen.append(request)
+        return await analysis_of(request)
+
+    async def post(text: str) -> None:
+        pass
+
+    fights = fights_then(RequestRejected("gone"), SECOND)
+
+    await follow("abc123", fights, handle=handle, turns=deque(), post=post, histories=histories)
+
+    assert seen[0].previous == (old,)
+    assert list(histories) == ["xyz789", "abc123"]  # watched last, so /stats shows it
 
 
 async def test_follow_hides_the_details_of_an_unexpected_error() -> None:
@@ -368,9 +450,11 @@ async def test_follow_hides_the_details_of_an_unexpected_error() -> None:
         posted.append(text)
 
     fights = fights_then(RuntimeError("secret internals"))
-    await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
+    await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post, histories={})
 
-    assert posted == ["Stopped watching report abc123 after an error. The bot's log has details."]
+    assert posted == [
+        "Отслеживание отчёта abc123 остановлено из-за ошибки. Подробности в логе бота."
+    ]
 
 
 async def test_follow_keeps_watching_after_a_pull_it_could_not_post(
@@ -383,14 +467,13 @@ async def test_follow_keeps_watching_after_a_pull_it_could_not_post(
             raise RuntimeError("Discord answered 503")
         posted.append(text)
 
-    second = replace(NEW, fight=replace(NEW.fight, id=13), pull=4, url=LINK[:-2] + "13")
-    fights = fights_then(RequestRejected("gone"), NEW, second)
+    fights = fights_then(RequestRejected("gone"), NEW, SECOND)
     with caplog.at_level(logging.ERROR):
-        await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post)
+        await follow("abc123", fights, handle=analysis_of, turns=deque(), post=post, histories={})
 
     assert posted == [
-        f"**Ula'tek** (Mythic), pull 4, wipe: <{LINK[:-2]}13>\n\nAnalysis of fight 13",
-        "Stopped watching report abc123: gone",
+        f"{heading(SECOND_LINK, 4)}\n\nAnalysis of fight 13",
+        "Отслеживание отчёта abc123 остановлено: gone",
     ]
     assert "Could not post fight 12 of report abc123; still watching" in caplog.text
 
@@ -410,7 +493,9 @@ async def test_follow_waits_for_the_analysis_that_is_running() -> None:
     check = asyncio.create_task(in_turn(turns, running, start=quiet, wait=quiet))
     await asyncio.sleep(0)
     fights = fights_then(RequestRejected("gone"), NEW)
-    task = asyncio.create_task(follow("abc123", fights, handle=analysis_of, turns=turns, post=post))
+    task = asyncio.create_task(
+        follow("abc123", fights, handle=analysis_of, turns=turns, post=post, histories={})
+    )
     for _ in range(5):
         await asyncio.sleep(0)
     assert posted == []
@@ -428,5 +513,23 @@ def test_fight_title_shows_the_difficulty_and_outcome_only_when_known_and_escape
     )
     kill = replace(NEW, fight=replace(NEW.fight, kill=True))
 
-    assert fight_title(unknown) == f"**Boss\\_of\\_\\*Doom\\***, pull 3: <{LINK}>"
-    assert fight_title(kill) == f"**Ula'tek** (Mythic), pull 3, kill: <{LINK}>"
+    assert fight_title(unknown) == f"**Boss\\_of\\_\\*Doom\\***, пулл 3: <{LINK}>"
+    assert fight_title(kill) == f"**Ula'tek** (Mythic), пулл 3, кил: <{LINK}>"
+
+
+def test_analysis_title_shows_how_far_a_wipe_got_and_links_the_deaths() -> None:
+    check = analysis("text", pull=None, left=12.5)
+
+    assert analysis_title(check) == (
+        f"**Ula'tek** (Mythic), вайп на 12.5%: <{LINK}> · смерти: <{LINK}&type=deaths>"
+    )
+
+
+def test_stats_shows_the_report_watched_last() -> None:
+    def stats(code: str, pulls: Sequence[PullSummary]) -> str:
+        return f"{code}: {len(pulls)}"
+
+    pull = analysis("").pull
+
+    assert stats_text(stats, {}) == NO_STATS
+    assert stats_text(stats, {"abc123": [pull], "xyz789": [pull, pull]}) == "xyz789: 2"

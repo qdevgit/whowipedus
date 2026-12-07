@@ -9,13 +9,13 @@ from collections.abc import Awaitable, Callable
 type Turns = deque[asyncio.Event]
 
 
-async def in_turn(
+async def in_turn[T](
     turns: Turns,
-    work: Callable[[], Awaitable[str]],
+    work: Callable[[], Awaitable[T]],
     *,
     start: Callable[[], Awaitable[None]],
     wait: Callable[[], Awaitable[None]],
-) -> str:
+) -> T:
     """Run `work` once the analyses that came before it are done. First answer the command:
     with `start` when it can run now, or with `wait` when it has to wait.
 

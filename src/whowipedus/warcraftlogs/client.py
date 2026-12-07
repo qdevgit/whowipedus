@@ -48,7 +48,7 @@ async def graphql(
     if errors := payload.get("errors"):
         messages = [str(error.get("message", error)) for error in errors]
         if all(_rejected(message) for message in messages):
-            raise RequestRejected(f"Warcraft Logs: {'; '.join(messages)}")
+            raise RequestRejected(f"Ошибка Warcraft Logs: {'; '.join(messages)}")
         raise RuntimeError(f"Warcraft Logs GraphQL errors: {'; '.join(messages)}")
     data: dict[str, Any] = payload["data"]
     return data

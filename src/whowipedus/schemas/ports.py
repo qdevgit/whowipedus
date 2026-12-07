@@ -5,11 +5,12 @@ plain async functions. Their own dependencies (HTTP client, API key, token) are 
 parameters that a composition root binds with functools.partial.
 """
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 
-from whowipedus.schemas.analysis import AnalysisResult, Prompt
+from whowipedus.schemas.analysis import AnalysisResult, FightAnalysis, Prompt
 from whowipedus.schemas.commands import AnalyzeRequest, WatchRequest
 from whowipedus.schemas.logs import FightData, FightListing, ReportRef
+from whowipedus.schemas.pulls import PullSummary
 from whowipedus.schemas.watch import NewFight, WatchStarted
 
 # Driven port, implemented by whowipedus.warcraftlogs.
@@ -22,9 +23,13 @@ type ListFights = Callable[[str], Awaitable[tuple[FightListing, ...]]]
 type Analyze = Callable[[Prompt], Awaitable[AnalysisResult]]
 
 # Driving port, implemented by whowipedus.core and called by each module in whowipedus.channels.
-type HandleRequest = Callable[[AnalyzeRequest], Awaitable[AnalysisResult]]
+type HandleRequest = Callable[[AnalyzeRequest], Awaitable[FightAnalysis]]
 
 # Driving port, implemented by whowipedus.core and called by each module in whowipedus.channels.
 # It returns once the watch has started. The iterator then waits for each new boss pull and
 # yields it, for as long as the channel iterates: to stop watching, stop iterating.
 type WatchReport = Callable[[WatchRequest], Awaitable[tuple[WatchStarted, AsyncIterator[NewFight]]]]
+
+# Driving port, implemented by whowipedus.core and called by each module in whowipedus.channels:
+# statistics over a report's analyzed pulls, given the report's code, as Markdown to post.
+type PullStats = Callable[[str, Sequence[PullSummary]], str]

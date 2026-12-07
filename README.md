@@ -42,7 +42,15 @@ In the Discord channel set by `DISCORD_CHANNEL_ID`, type `/check`, a space and a
 /check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19
 ```
 
-You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, deaths with their death recap, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message. Before posting, the bot checks the Markdown and converts what Discord can't show: tables become code blocks, and level 4–6 headings become bold lines. If an answer is ever longer than one message, it's split into several.
+To ask something specific, add the optional `question` option after the link: press Tab, or pick `question` in the list above the message box, then type the question in Russian or English, up to 300 characters:
+
+```
+/check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19 question:почему лёг танк на 2:30?
+```
+
+You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Above the analysis is a line with the boss, the difficulty, kill or wipe and how much of the encounter was left, and two links to Warcraft Logs: the fight and its deaths, to check the analysis by hand. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, the first five deaths with their death recap and only who, when and from what for the deaths after them, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message. Before posting, the bot checks the Markdown and converts what Discord can't show: tables become code blocks, and level 4–6 headings become bold lines. If an answer is ever longer than one message, it's split into several.
+
+Everything the bot posts in Discord is in Russian. Questions can be in Russian or English.
 
 Only one `/check` runs at a time. If you run it while another one is running, the bot says so in the channel and starts yours as soon as the earlier one finishes. Several waiting checks run in the order they were sent.
 
@@ -54,13 +62,22 @@ To get an analysis of every pull without typing `/check` each time, log the raid
 /watch https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za
 ```
 
-The bot replies that it is watching the report. Boss pulls already in the report are skipped, and trash pulls are never analyzed. Every boss pull added to the report from then on is analyzed and posted in the channel under a line with the boss, the difficulty, the pull number (counted per boss and difficulty), kill or wipe, and the fight's link. The bot checks the report every 30 seconds, and a pull is analyzed once it has ended and two checks in a row find it unchanged, so that a pull still going or still being uploaded isn't analyzed half-done. If Discord refuses one pull's analysis, the bot logs it and keeps watching. The analysis is posted about a minute after the pull reaches Warcraft Logs, plus the time the analysis takes. A watched pull and a `/check` take turns like two checks. Each analyzed pull costs as much as a `/check`.
+The bot replies that it is watching the report. Boss pulls already in the report are skipped, and trash pulls are never analyzed. Every boss pull added to the report from then on is analyzed and posted in the channel under a line with the boss, the difficulty, the pull number (counted per boss and difficulty), kill or wipe, how much of the encounter was left, and links to the fight and its deaths. Each analyzed pull is summed up in short: how far it got and its first five deaths. The summaries of the last 10 pulls of the same boss on the same difficulty go to Claude with the next pull, so it can say when a problem repeats, such as the same player dying first again. The bot checks the report every 30 seconds, and a pull is analyzed once it has ended and two checks in a row find it unchanged, so that a pull still going or still being uploaded isn't analyzed half-done. If Discord refuses one pull's analysis, the bot logs it and keeps watching. The analysis is posted about a minute after the pull reaches Warcraft Logs, plus the time the analysis takes. A watched pull and a `/check` take turns like two checks. Each analyzed pull costs as much as a `/check`.
 
 Type `/stop` to stop watching. If a pull's analysis is running at that moment, it is cancelled. The bot watches one report at a time: `/watch` with another report stops watching the first. If the report can't be read for 10 minutes, or becomes private, the bot says in the channel that it stopped watching.
 
+Type `/stats` for statistics over the pulls analyzed in the report watched last, during the raid or after `/stop`. They need no AI, so they cost nothing:
+
+- each boss and difficulty: pulls, kills, and the best wipe with how much of the encounter was left and its phase;
+- who died first in a pull most often;
+- who was most often among a pull's first five deaths;
+- which abilities killed those players most often.
+
+The bot keeps the summaries in memory: restarting it loses them. `/watch` of the same report again goes on with the summaries it has.
+
 The cooldowns Claude checks (raid cooldowns, externals, personal defensives, healthstones and health potions, battle res and Bloodlust) are a fixed list of English ability names in [`cooldowns.py`](src/whowipedus/warcraftlogs/cooldowns.py). Add abilities there, and the new health potions each expansion. A link without `fight=` means the last fight in the report.
 
-To check fetching and analysis without Discord, run one fight from the terminal. It prints the same analysis the bot would post:
+To check fetching and analysis without Discord, run one fight from the terminal. It prints the fight's link and the same analysis the bot would post:
 
 ```sh
 uv run --env-file .env whowipedus check "https://www.warcraftlogs.com/reports/<code>?fight=<N>"
@@ -106,12 +123,12 @@ The bot only uses a slash command, so it needs no privileged intents and only tw
 5. **Choose the channel.** Pick or create the text channel where `/check` will work, for example `#wipes`.
    - If the channel is private, add the bot to it: **Edit Channel → Permissions**, add the bot, and allow **View Channel** and **Send Messages**.
    - Copy the channel's ID: turn on **User Settings → Advanced → Developer Mode**, then right-click the channel and choose **Copy Channel ID**. Put it in `.env` as `DISCORD_CHANNEL_ID`.
-6. **Start the bot** with `uv run --env-file .env whowipedus`. The bot goes online and registers `/check`, `/watch` and `/stop` on the channel's server. The commands are available right away; if you don't see them, restart the Discord app.
-7. **Allow only yourself to run the bot's commands.** In Discord, open **Server Settings → Integrations** and click **Manage** next to the bot. Deny `@everyone` and allow yourself: that covers all three commands. You can also deny **All Channels** and allow only the bot's channel. Members with the **Administrator** permission can run every command whatever this page says, so keep them in mind too.
+6. **Start the bot** with `uv run --env-file .env whowipedus`. The bot goes online and registers `/check`, `/watch`, `/stop` and `/stats` on the channel's server. The commands are available right away; if you don't see them, restart the Discord app.
+7. **Allow only yourself to run the bot's commands.** In Discord, open **Server Settings → Integrations** and click **Manage** next to the bot. Deny `@everyone` and allow yourself: that covers all four commands. You can also deny **All Channels** and allow only the bot's channel. Members with the **Administrator** permission can run every command whatever this page says, so keep them in mind too.
 8. **Try it.** In the channel, type `/check`, a space and a fight link, for example `/check https://www.warcraftlogs.com/reports/<code>?fight=<N>`, then press Enter.
    - The bot shows that it is thinking, and posts the analysis after about a minute.
    - A long analysis comes as several messages, because Discord allows 2000 characters per message.
-   - `/check`, `/watch` or `/stop` in any other channel gets a private reply that points to the right one.
+   - `/check`, `/watch`, `/stop` or `/stats` in any other channel gets a private reply that points to the right one.
 
 #### If something goes wrong
 
@@ -122,9 +139,9 @@ The bot only uses a slash command, so it needs no privileged intents and only tw
 | `DISCORD_CHANNEL_ID must be the numeric ID of the channel where /check works.` | Copy the ID again with Developer Mode (step 5). It's a long number, not the channel's name. |
 | `DISCORD_CHANNEL_ID must be a channel on a server, not a DM.` | Use the ID of a channel on your server. |
 | `Missing Access` or `Unknown Channel` at start | The bot isn't in the server, or can't see the channel. Redo step 4, check the channel ID, and for a private channel add the bot to it (step 5). |
-| `/check`, `/watch` or `/stop` doesn't appear | Check that the bot started without errors and that the link in step 4 had `applications.commands` (open it again if not). Check that **Integrations** allows you (step 7). Then restart the Discord app. |
+| `/check`, `/watch`, `/stop` or `/stats` doesn't appear | Check that the bot started without errors and that the link in step 4 had `applications.commands` (open it again if not). Check that **Integrations** allows you (step 7). Then restart the Discord app. |
 | "The application did not respond" | The bot isn't running. Check its console or `whowipedus.log`. |
-| "Something went wrong while analyzing this fight." | The analysis failed. `whowipedus.log` has the details, and `whowipedus check <link>` in a terminal shows the error directly. |
+| "Не получилось разобрать бой." | The analysis failed. `whowipedus.log` has the details, and `whowipedus check <link>` in a terminal shows the error directly. |
 
 ### Running
 
@@ -132,7 +149,7 @@ Logs go to the console and to `whowipedus.log` in the directory you start from (
 
 At the default level, `INFO`, the log has everything that passes through Discord and the analyzer:
 
-- every `/check`, `/watch` and `/stop`: who ran it, in which channel, and the link;
+- every `/check`, `/watch`, `/stop` and `/stats`: who ran it, in which channel, the link and the question;
 - every new boss pull a watch finds, and when a watch stops;
 - every reply the bot posts, in full, including private hints and rejected links;
 - the full prompt sent to the analyzer, including the fight data, and its full answer;

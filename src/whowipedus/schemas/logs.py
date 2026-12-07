@@ -105,6 +105,15 @@ class Death:
 
 
 @dataclass(frozen=True, slots=True)
+class BriefDeath:
+    """Who died, when and from what, without the death recap."""
+
+    player: str
+    time: float
+    killing_ability: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class PlayerDamage:
     player: str
     amount: int
@@ -171,7 +180,8 @@ class FightData:
     report_code: str
     fight: Fight
     players: tuple[Player, ...]  # tanks, then healers, then dps
-    deaths: tuple[Death, ...]
+    deaths: tuple[Death, ...]  # the first few, in time order
+    later_deaths: tuple[BriefDeath, ...]  # every death after those, in time order
     damage_taken: tuple[AbilityDamage, ...]  # from enemies, by ability, most first
     enemy_casts: tuple[EnemyCasts, ...]
     debuffs: tuple[Debuff, ...]

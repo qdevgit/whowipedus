@@ -34,7 +34,7 @@ async def test_returns_the_data() -> None:
 )
 async def test_rejects_a_report_that_does_not_exist_or_is_private(message: str) -> None:
     async with answering(errors(message)) as http:
-        with pytest.raises(RequestRejected, match=f"^Warcraft Logs: {message}$"):
+        with pytest.raises(RequestRejected, match=f"^Ошибка Warcraft Logs: {message}$"):
             await graphql(http, token="t", query=QUERY, variables={"code": "abc"})
 
 

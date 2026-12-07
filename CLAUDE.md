@@ -27,14 +27,18 @@ Add dependencies only with uv so `uv.lock` stays in sync: `uv add <pkg>` for the
 Hexagonal, functional, data-oriented. One request flows like this:
 
 ```
-channels/discord.run            `/check url:<link>` in the configured channel -> AnalyzeRequest
+channels/discord.run            `/check url:<link> [question:<text>]` in the channel -> AnalyzeRequest
   HandleRequest port            = core.pipeline.run_analysis, with fetch_fight and analyzers bound
     core.fight_url              link -> ReportRef (code, fight id)
     FetchFight port             = warcraftlogs.fetch.fetch_fight            -> FightData
-    core.prompts.build_prompt   constants' prompt + FightData as JSON       -> Prompt
+    core.pulls.same_boss        the request's earlier pulls of this boss -> into the prompt
+    core.prompts.build_prompt   constants' prompt + FightData + earlier pulls as JSON -> Prompt
     Analyze port                = analyzers/claude_terminal.analyze         -> AnalysisResult
-  channel converts AnalysisResult.text (Markdown) to what the platform shows, then posts it
-  split to fit the message limit   (Discord: channels/discord/markdown, channels/discord/split)
+    core.pulls.summarize_pull   FightData -> PullSummary
+                                -> FightAnalysis (result, pull summary, fight and deaths links)
+  channel converts FightAnalysis.result.text (Markdown) to what the platform shows, puts a line
+  with the links above it, then posts it split to fit the message limit
+                                   (Discord: channels/discord/markdown, channels/discord/split)
 ```
 
 Watching a report reuses that request for each new boss pull:
@@ -45,8 +49,14 @@ channels/discord.run            `/watch url:<report link>` -> WatchRequest
     ListFights port             = warcraftlogs.fetch.list_fights   -> the pulls already there, skipped
                                   -> (WatchStarted, async iterator of NewFight)
   channel replies with WatchStarted, then in a task of its own, for each NewFight:
-    HandleRequest(AnalyzeRequest(fight_url=NewFight.url)), posted under a title line
+    HandleRequest(AnalyzeRequest(fight_url=NewFight.url, pull=NewFight.pull,
+                                 previous=the report's PullSummary list so far)),
+    posted under a title line; the FightAnalysis.pull is added to that list
+channels/discord.run            `/stats` -> PullStats port = core.pulls.pull_stats
+                                  over the PullSummary list of the report watched last
 ```
+
+The channel keeps each watched report's pull summaries (`histories` in `run`), by report code. They outlive the watch, so `/stats` works after `/stop`, and a new `/watch` of the same report goes on with them. They live in memory only. Core sends the analyzer the last `MAX_PREVIOUS_PULLS` (10) summaries of the same boss on the same difficulty, without the fields every one of them shares.
 
 `core.watch` lists the report every `WATCH_POLL_SECONDS` (30), boss pulls only, for 1 point of Warcraft Logs' 1000-an-hour API limit. A pull is yielded once it has ended (it has an outcome, or a later pull has started) and two listings in a row show it the same, so a pull that is still going, or that live logging hasn't finished uploading, isn't analyzed. Pulls are numbered per boss and difficulty. `/watch` reads only the report from its link. Polling pauses while the channel handles a pull. A failed listing is retried at the next poll. A `RequestRejected`, or `WATCH_MAX_FAILED_POLLS` failures in a row, end the watch with that error.
 
@@ -64,9 +74,9 @@ The bot wires a request in three separate steps, so each can run without the nex
 
 1. data fetching: `warcraftlogs/wiring.py` (`http_client`, `wcl_token`, `fight_fetcher`, `fight_lister`) gives a `FetchFight` and a `ListFights` bound to the HTTP client and a WCL token. `wcl-fetch` uses `fight_fetcher` too;
 2. analysis: `analyzers/wiring.py` (`build_analyzers`) gives the configured analyzers, and `_analysis_handler` in `__main__.py` binds them and `FetchFight` into `HandleRequest`. `_report_watcher` in `__main__.py` binds `ListFights` into `WatchReport`;
-3. channel communication: `channels/wiring.py` (`run_channels`) serves both on every configured channel.
+3. channel communication: `channels/wiring.py` (`run_channels`) serves both, and `core.pulls.pull_stats` as the `PullStats` port, on every configured channel.
 
-`__main__.py` holds only the commands. `whowipedus` (or `whowipedus bot`) runs all three steps. `whowipedus check <link>` runs steps 1 and 2 for one fight and prints the analysis, with no chat channel: use it to verify fetching and analysis end to end.
+`__main__.py` holds only the commands. `whowipedus` (or `whowipedus bot`) runs all three steps. `whowipedus check <link>` runs steps 1 and 2 for one fight and prints its link and the analysis, with no chat channel: use it to verify fetching and analysis end to end.
 
 ## Architecture rules (mandatory)
 
@@ -110,7 +120,7 @@ The bot wires a request in three separate steps, so each can run without the nex
 - An adapter is a module of async functions. Each one's dependencies are keyword-only parameters, which the package's `wiring.py` binds with `functools.partial` so the function matches its port. Use no DI framework and no registries: a wiring module binds its adapters with plain `if settings.<key>:` branches.
 - Signatures:
   - analyzer: `async def analyze(prompt: Prompt, *, <dependencies>) -> AnalysisResult`. Dependencies are whatever the composition root creates once: an SDK client, an API key, or for `claude_terminal` the path of the `claude` command. The unimplemented stubs take `api_key`.
-  - channel: `async def run(handle: HandleRequest, watch: WatchReport, *, token: str, ...) -> None`, plus keyword-only platform settings such as Discord's `channel_id`
+  - channel: `async def run(handle: HandleRequest, watch: WatchReport, stats: PullStats, *, token: str, ...) -> None`, plus keyword-only platform settings such as Discord's `channel_id`
   - Warcraft Logs: `async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) -> FightData`, and `async def list_fights(code: str, *, http: httpx.AsyncClient, token: str) -> tuple[FightListing, ...]`
 - An adapter may keep pure helpers in modules of its own package, such as `channels/discord/markdown/`, which re-renders Markdown in the subset Discord shows using `markdown-it-py` from the `discord` extra. Only that adapter imports them, and they follow the adapter's import rules.
 - Map external data (GraphQL JSON, SDK responses) to schemas with pure functions inside the adapter. Raw dicts and SDK objects never leave it.
@@ -122,8 +132,9 @@ The bot wires a request in three separate steps, so each can run without the nex
 
 ### Errors
 
-- Raise `RequestRejected` (`schemas/errors.py`) when a request can't be served for a reason the user can act on: a bad link, an unknown or private report, a missing fight, an unconfigured analyzer. Its message is shown to the user as is, so write it for them.
+- Raise `RequestRejected` (`schemas/errors.py`) when a request can't be served for a reason the user can act on: a bad link, an unknown or private report, a missing fight, an unconfigured analyzer. Its message is shown to the user as is, so write it for them, in Russian.
 - Channels reply with a `RequestRejected` message. Any other exception they log, replying with a generic error that leaks no detail.
+- Everything posted in a chat channel is in Russian: replies, notices, errors, command descriptions. Logs, code, docs and the prompt stay in English. The prompt asks for an answer in Russian whatever language the question is in.
 - Core rejects bad input before any IO.
 
 ### Logging
@@ -162,7 +173,7 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
 - What a fight includes:
   - phases and fight details;
   - players with role, spec, item level, DPS, HPS, active time, potions and healthstones, plus their cooldown use. Cooldowns come from the fixed list in `warcraftlogs/cooldowns.py`, matched by English ability name and grouped as raid, external, personal or utility. A pet's casts count for its owner;
-  - deaths with Warcraft Logs' death recap;
+  - the first five deaths (`FULL_RECAP_DEATHS` in `mapping/deaths.py`) with Warcraft Logs' death recap, and the later ones with only who died, when and from what. After five deaths a raid has almost always wiped, and the later recaps would be a large part of the prompt;
   - damage taken from each enemy ability, with every player's share;
   - enemy casts, and enemy debuffs on players;
   - interrupts and dispels;

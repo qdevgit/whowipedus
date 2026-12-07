@@ -44,6 +44,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC"]
+# What the bot posts is in Russian, and Cyrillic words such as "Не" or "босса" are made of
+# letters that look Latin, which RUF001 reports.
+ignore = ["RUF001"]
 
 [tool.mypy]
 strict = true
@@ -239,11 +242,11 @@ id = "core"
 name = "core: use cases > what they use"
 type = "layers"
 containers = ["whowipedus.core"]
-layers = ["pipeline | watch", "prompts | fight_url"]
+layers = ["pipeline | watch", "prompts | fight_url | pulls"]
 
 [[tool.importlinter.contracts]]
 id = "schemas"
 name = "schemas: ports > records"
 type = "layers"
 containers = ["whowipedus.schemas"]
-layers = ["ports", "watch | commands", "logs | analysis", "errors"]
+layers = ["ports", "watch | commands", "analysis", "pulls", "logs", "errors"]

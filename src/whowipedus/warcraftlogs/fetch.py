@@ -174,16 +174,16 @@ async def _fetch_events(
 def report_or_reject(data: Json, code: str) -> Json:
     report: Json | None = data["reportData"]["report"]
     if report is None:
-        raise RequestRejected(f"Report {code} was not found, or it is private.")
+        raise RequestRejected(f"Отчёт {code} не найден, или он приватный.")
     return report
 
 
 def pick_fight(fights: Sequence[Json], ref: ReportRef) -> Json:
     if not fights:
-        raise RequestRejected(f"Report {ref.code} has no fights.")
+        raise RequestRejected(f"В отчёте {ref.code} нет боёв.")
     if ref.fight_id is None:
         return fights[-1]
     found = next((fight for fight in fights if fight["id"] == ref.fight_id), None)
     if found is None:
-        raise RequestRejected(f"Fight {ref.fight_id} was not found in report {ref.code}.")
+        raise RequestRejected(f"Бой {ref.fight_id} не найден в отчёте {ref.code}.")
     return found
