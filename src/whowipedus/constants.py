@@ -103,7 +103,7 @@ exactly as in the data. At most {MAX_ANSWER_CHARS} characters, Markdown included
 most important items first and leave out the rest. Use exactly this layout, with no title \
 (the chat shows the boss and the pull above it), advice, summary, table or code block:
 
-### Кто вайпнул
+### Причина вайпа
 **Player** (role), what they did and when, and what it led to: one or two sentences.
 ### Провалы механик
 - Ability or mechanic: **Player** m:ss, **Player** m:ss — what went wrong, in a few words.
