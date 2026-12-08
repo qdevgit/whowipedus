@@ -2,7 +2,8 @@
 
 fetch_fight makes three kinds of request: the report (fights, actors, abilities, phase names),
 one query for all the fight's tables (players, deaths, damage and healing, interrupts,
-dispels), and four event streams (enemy casts, debuffs on players, player casts, damage taken).
+dispels), and five event streams (enemy casts, debuffs on players, player casts, damage taken,
+players' interrupts).
 list_fights makes one small request, which a watch repeats. mapping turns the JSON into
 schemas.
 """
@@ -110,12 +111,13 @@ async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) ->
         "startTime": raw_fight["startTime"],
         "endTime": raw_fight["endTime"],
     }
-    tables, enemy_casts, debuffs, casts, damage_taken = await asyncio.gather(
+    tables, enemy_casts, debuffs, casts, damage_taken, interrupts = await asyncio.gather(
         _fetch_tables(http, token, span),
         _fetch_events(http, token, span, "Casts", "Enemies"),
         _fetch_events(http, token, span, "Debuffs", "Friendlies"),
         _fetch_events(http, token, span, "Casts", "Friendlies"),
         _fetch_events(http, token, span, "DamageTaken", "Friendlies"),
+        _fetch_events(http, token, span, "Interrupts", "Friendlies"),
     )
     return map_fight_data(
         ref.code,
@@ -126,6 +128,7 @@ async def fetch_fight(ref: ReportRef, *, http: httpx.AsyncClient, token: str) ->
         debuffs=debuffs,
         casts=casts,
         damage_taken=damage_taken,
+        interrupts=interrupts,
     )
 
 

@@ -14,7 +14,9 @@ from whowipedus.schemas.logs import (
     Phase,
     Player,
     PlayerDamage,
+    PlayerInterrupts,
     PlayerTimes,
+    UninterruptedCast,
 )
 from whowipedus.warcraftlogs.cooldowns import (
     COOLDOWN_KINDS,
@@ -26,7 +28,12 @@ from whowipedus.warcraftlogs.cooldowns import (
 )
 from whowipedus.warcraftlogs.mapping.common import Json, ability_names, actor_names
 from whowipedus.warcraftlogs.mapping.deaths import map_deaths
-from whowipedus.warcraftlogs.mapping.events import map_damage_taken, map_debuffs, map_enemy_casts
+from whowipedus.warcraftlogs.mapping.events import (
+    interrupt_times,
+    map_damage_taken,
+    map_debuffs,
+    map_enemy_casts,
+)
 from whowipedus.warcraftlogs.mapping.fight_data import map_fight_data
 from whowipedus.warcraftlogs.mapping.fights import map_fight, map_fight_listing
 from whowipedus.warcraftlogs.mapping.players import cooldown_casts, map_players
@@ -358,20 +365,71 @@ def test_map_debuffs_keeps_enemy_debuffs_on_players() -> None:
     )
 
 
-def test_map_interrupts_and_dispels_read_the_nested_spell_entries() -> None:
+def test_interrupt_times_name_each_enemy_and_count_a_pets_for_its_owner() -> None:
+    def interrupt(source: int, target: int, instance: int | None, spell: int, time: float) -> Json:
+        event = {
+            "type": "interrupt",
+            "sourceID": source,
+            "targetID": target,
+            "abilityGameID": 900,
+            "extraAbilityGameID": spell,
+            "timestamp": at(time),
+        }
+        return event if instance is None else {**event, "targetInstance": instance}
+
+    events = [
+        interrupt(1, 51, 2, 103, 10),
+        interrupt(4, 51, 1, 103, 11),  # the Wolf, Лунарчак's pet
+        interrupt(1, 51, 2, 103, 30),
+        interrupt(2, 50, None, 104, 40),
+        interrupt(50, 1, None, 102, 50),  # an enemy interrupting a player
+        {**interrupt(1, 51, 1, 103, 60), "type": "cast"},
+    ]
+
+    assert interrupt_times(events, PLAYER_IDS, {4: 3}, NAMES, START) == {
+        103: (
+            PlayerInterrupts("Tank", "Add 2", (10.0, 30.0)),
+            PlayerInterrupts("Лунарчак", "Add 1", (11.0,)),
+        ),
+        104: (PlayerInterrupts("Healer", "Big Boss", (40.0,)),),
+    }
+
+
+def test_map_interrupts_adds_who_interrupted_and_the_casts_that_went_through() -> None:
     interrupts = table(
         {
             "entries": [
                 {
                     "name": "Anguished Cry",
+                    "guid": 103,
                     "spellsBegun": 15,
-                    "spellsInterrupted": 10,
-                    "spellsCompleted": 5,
-                    "details": [{"name": "Tank", "total": 2}],
-                }
+                    "spellsInterrupted": 13,
+                    "spellsCompleted": 2,
+                    "missedCasts": [
+                        {"name": "Add 2", "instance": 2, "timestamp": 317_761},
+                        {"name": "Add 1", "instance": 1, "timestamp": 31_814},
+                    ],
+                },
+                {"name": "Malice", "guid": 104, "spellsBegun": 2, "spellsInterrupted": 2},
             ]
         }
     )
+    kicks = (PlayerInterrupts("Tank", "Add 1", (10.0, 30.0)),)
+
+    assert map_interrupts(interrupts, {103: kicks}) == (
+        Interrupt(
+            "Anguished Cry",
+            15,
+            13,
+            2,
+            kicks,
+            (UninterruptedCast("Add 1", 31.8), UninterruptedCast("Add 2", 317.8)),
+        ),
+        Interrupt("Malice", 2, 2, 0, (), ()),
+    )
+
+
+def test_map_dispels_reads_the_nested_spell_entries() -> None:
     dispels = table(
         {
             "entries": [
@@ -385,9 +443,6 @@ def test_map_interrupts_and_dispels_read_the_nested_spell_entries() -> None:
         }
     )
 
-    assert map_interrupts(interrupts) == (
-        Interrupt("Anguished Cry", 15, 10, 5, (NamedAmount("Tank", 2),)),
-    )
     assert map_dispels(dispels) == (Dispel("Poisonous Bite", 15, 8, (NamedAmount("Healer", 4),)),)
 
 
@@ -418,7 +473,15 @@ def test_map_fight_data_puts_the_parts_together() -> None:
     }
 
     data = map_fight_data(
-        "abc", report, RAW_FIGHT, tables, enemy_casts=[], debuffs=[], casts=[], damage_taken=[]
+        "abc",
+        report,
+        RAW_FIGHT,
+        tables,
+        enemy_casts=[],
+        debuffs=[],
+        casts=[],
+        damage_taken=[],
+        interrupts=[],
     )
 
     assert data.report_code == "abc"

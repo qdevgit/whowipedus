@@ -1,9 +1,17 @@
-"""What the event streams add up to: damage taken from enemies, enemy casts, and debuffs."""
+"""What the event streams add up to: damage taken from enemies, enemy casts, debuffs, and who
+interrupted what."""
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 
-from whowipedus.schemas.logs import AbilityDamage, Debuff, EnemyCasts, PlayerDamage, PlayerTimes
+from whowipedus.schemas.logs import (
+    AbilityDamage,
+    Debuff,
+    EnemyCasts,
+    PlayerDamage,
+    PlayerInterrupts,
+    PlayerTimes,
+)
 from whowipedus.warcraftlogs.mapping.common import (
     ENVIRONMENT_ID,
     Json,
@@ -87,3 +95,40 @@ def map_debuffs(
     for (ability, player), player_times in times.items():
         targets[ability].append(PlayerTimes(actor_name(names, player), tuple(player_times)))
     return tuple(Debuff(ability_name(abilities, a), tuple(t)) for a, t in targets.items())
+
+
+def interrupt_times(
+    events: Iterable[Json],
+    player_ids: set[int],
+    owners: Mapping[int, int],
+    names: Mapping[int, str],
+    start: float,
+) -> dict[int, tuple[PlayerInterrupts, ...]]:
+    """By the game id of the spell interrupted: when each player interrupted each enemy casting
+    it. A pet's interrupts count for its owner."""
+    times: defaultdict[int, defaultdict[tuple[int, str], list[float]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    for event in events:
+        player = owners.get(event.get("sourceID", ENVIRONMENT_ID), event.get("sourceID"))
+        if event.get("type") != "interrupt" or player not in player_ids:
+            continue
+        enemy = _enemy_name(
+            names, event.get("targetID", ENVIRONMENT_ID), event.get("targetInstance")
+        )
+        spell = times[event["extraAbilityGameID"]]
+        spell[(player, enemy)].append(seconds(event["timestamp"], start))
+    return {
+        spell: tuple(
+            PlayerInterrupts(actor_name(names, player), enemy, tuple(player_times))
+            for (player, enemy), player_times in by_player.items()
+        )
+        for spell, by_player in times.items()
+    }
+
+
+def _enemy_name(names: Mapping[int, str], actor_id: int, instance: int | None) -> str:
+    """Numbered, as "Weakened Doomscale 2", when the report numbers several of the same enemy,
+    as Warcraft Logs' own tables name them."""
+    name = actor_name(names, actor_id)
+    return f"{name} {instance}" if instance else name

@@ -11,7 +11,12 @@ from whowipedus.warcraftlogs.mapping.common import (
     pet_owners,
 )
 from whowipedus.warcraftlogs.mapping.deaths import map_deaths
-from whowipedus.warcraftlogs.mapping.events import map_damage_taken, map_debuffs, map_enemy_casts
+from whowipedus.warcraftlogs.mapping.events import (
+    interrupt_times,
+    map_damage_taken,
+    map_debuffs,
+    map_enemy_casts,
+)
 from whowipedus.warcraftlogs.mapping.fights import map_fight
 from whowipedus.warcraftlogs.mapping.players import cooldown_casts, map_players
 from whowipedus.warcraftlogs.mapping.tables import (
@@ -31,6 +36,7 @@ def map_fight_data(
     debuffs: Iterable[Json],
     casts: Iterable[Json],
     damage_taken: Iterable[Json],
+    interrupts: Iterable[Json],
 ) -> FightData:
     """Everything about one fight. `tables` holds the fight query's tables, by alias."""
     start = float(raw_fight["startTime"])
@@ -39,8 +45,10 @@ def map_fight_data(
     names = actor_names(actors)
     abilities = ability_names(report["masterData"]["abilities"])
     friendly = friendly_ids(actors)
+    owners = pet_owners(actors)
     player_ids = set(raw_fight.get("friendlyPlayers") or [])
-    cooldowns = cooldown_casts(casts, player_ids, pet_owners(actors), abilities, start)
+    cooldowns = cooldown_casts(casts, player_ids, owners, abilities, start)
+    interrupted = interrupt_times(interrupts, player_ids, owners, names, start)
     deaths, later_deaths = map_deaths(tables["deaths"], player_ids, names, start)
     return FightData(
         report_code=code,
@@ -51,7 +59,7 @@ def map_fight_data(
         damage_taken=map_damage_taken(damage_taken, player_ids, friendly, names, abilities),
         enemy_casts=map_enemy_casts(enemy_casts, friendly, names, abilities, start),
         debuffs=map_debuffs(debuffs, player_ids, friendly, names, abilities, start),
-        interrupts=map_interrupts(tables["interrupts"]),
+        interrupts=map_interrupts(tables["interrupts"], interrupted),
         dispels=map_dispels(tables["dispels"]),
         damage_to_enemies=map_damage_to_enemies(tables["enemyDamageTaken"]),
     )

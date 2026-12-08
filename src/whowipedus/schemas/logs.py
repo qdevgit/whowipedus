@@ -148,6 +148,21 @@ class Debuff:
 
 
 @dataclass(frozen=True, slots=True)
+class PlayerInterrupts:
+    """When one player interrupted one enemy's casts of a spell."""
+
+    player: str
+    enemy: str  # numbered, as "Weakened Doomscale 2", when several enemies share the name
+    times: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UninterruptedCast:
+    enemy: str  # numbered as in PlayerInterrupts
+    time: float
+
+
+@dataclass(frozen=True, slots=True)
 class Interrupt:
     """An enemy spell that players can interrupt."""
 
@@ -155,7 +170,8 @@ class Interrupt:
     started: int
     interrupted: int
     completed: int  # casts that went through
-    by: tuple[NamedAmount, ...]  # interrupts per player
+    by: tuple[PlayerInterrupts, ...]  # in the order of each one's first interrupt
+    missed: tuple[UninterruptedCast, ...]  # the casts that went through, in time order
 
 
 @dataclass(frozen=True, slots=True)
