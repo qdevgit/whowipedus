@@ -48,7 +48,7 @@ To ask something specific, add the optional `question` option after the link: pr
 /check https://www.warcraftlogs.com/reports/AvjhRcfJtkYx27Za?fight=19 question:почему лёг танк на 2:30?
 ```
 
-You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Above the analysis is a line with the boss, the difficulty, kill or wipe and how much of the encounter was left, and two links to Warcraft Logs: the fight and its deaths, to check the analysis by hand. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, the first five deaths with their death recap and only who, when and from what for the deaths after them, damage taken from each enemy ability, enemy casts and debuffs, interrupts and dispels. Damage and debuffs that hit the whole raid come in short, with only the players hit far more often than the rest, since every player's share of them costs tokens and tells nothing. Claude finds the moment the wipe became certain and ignores what came after it. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message, always in three sections:
+You don't type `url:`. Discord puts the link in the command's `url` option and shows that label in the message box by itself. The bot fetches the fight and replies with Claude's analysis, which everyone in the channel can read. Above the analysis is a line with the boss, the difficulty, kill or wipe and how much of the encounter was left, and two links to Warcraft Logs: the fight and its deaths, to check the analysis by hand. Claude gets the whole fight: phases, each player's role, numbers and cooldown use, the first five deaths with their death recap and only who, when and from what for the deaths after them, damage taken from each enemy ability, enemy casts and debuffs, who interrupted which enemy and when, the casts nobody interrupted, and dispels. Damage and debuffs that hit the whole raid come in short, with only the players hit far more often than the rest, since every player's share of them costs tokens and tells nothing. Claude finds the moment the wipe became certain and ignores what came after it. It answers in Russian, in Markdown, in at most about 1,500 characters, so the answer fits in one Discord message, always in three sections:
 
 - **Кто вайпнул**: the player or players whose mistake started the deaths that lost the pull, what they did, when, and what it led to. On a kill, **Ближе всего к вайпу**: the failure that came closest to a wipe.
 - **Провалы механик**: each mechanic handled wrong, with who handled it wrong and when.
@@ -93,7 +93,7 @@ uv run --env-file .env whowipedus check "https://www.warcraftlogs.com/reports/<c
 uv run --env-file .env whowipedus check "<link>" --question "Why did the tanks die?"
 ```
 
-To see exactly what Claude would get about a fight, without running Claude, print the prompt. It uses only the Warcraft Logs API: about 15 points of its limit for the fight, and 15 for each reference kill of its boss:
+To see exactly what Claude would get about a fight, without running Claude, print the prompt. It uses only the Warcraft Logs API: 16 points of its limit for the fight, and 16 for each reference kill of its boss:
 
 ```sh
 uv run --env-file .env whowipedus prompt "<link>"

@@ -175,14 +175,15 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
 ## Warcraft Logs
 
 - warcraftlogs.com does not allow AI access. Never fetch its pages with web tools.
-- All data comes through the v2 GraphQL API, using an OAuth client-credentials token from `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`. `client.py` handles transport (token, GraphQL POST). Warcraft Logs answers with GraphQL errors, and HTTP 200, both for a report that doesn't exist or is private and for its own failures, so `client.py` raises `RequestRejected` only for the first, and `RuntimeError` for the rest, which a watch retries. `fetch.py` holds the queries and runs them: for a fight, the report, one aliased query for all the fight's tables, and four paginated event streams, run concurrently (about 15 points of the API limit); for a watch, the report's boss pulls (1 point). `mapping/` holds the pure JSON-to-schema functions, one module per part of a fight.
+- All data comes through the v2 GraphQL API, using an OAuth client-credentials token from `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`. `client.py` handles transport (token, GraphQL POST). Warcraft Logs answers with GraphQL errors, and HTTP 200, both for a report that doesn't exist or is private and for its own failures, so `client.py` raises `RequestRejected` only for the first, and `RuntimeError` for the rest, which a watch retries. `fetch.py` holds the queries and runs them: for a fight, the report, one aliased query for all the fight's tables, and five paginated event streams, run concurrently (16 points of the API limit); for a watch, the report's boss pulls (1 point). `mapping/` holds the pure JSON-to-schema functions, one module per part of a fight.
 - What a fight includes:
   - phases and fight details;
   - players with role, spec, DPS, HPS and active time, plus their cooldown use. Cooldowns come from the fixed list in `warcraftlogs/cooldowns.py`, matched by English ability name and grouped as raid, external, personal, utility or potion. A pet's casts count for its owner. Casts of one ability by one player less than `SAME_USE_SECONDS` (2 s) after the one before are one use: a channel such as Divine Hymn logs a cast per tick, and some spells log two casts at once. Warcraft Logs' `potionUse` and `healthstoneUse` in `playerDetails` stay 0, so potions and healthstones are tracked by their casts, as cooldowns;
   - the first five deaths (`FULL_RECAP_DEATHS` in `mapping/deaths.py`) with Warcraft Logs' death recap, and the later ones with only who died, when and from what. After five deaths a raid has almost always wiped, and the later recaps would be a large part of the prompt;
   - damage taken from each enemy ability, with every player's share;
   - enemy casts, and enemy debuffs on players;
-  - interrupts and dispels;
+  - interrupts: for each spell players can interrupt, when each player interrupted each enemy, and each cast that went through, by which enemy. Enemies that share a name are numbered as Warcraft Logs numbers them ("Weakened Doomscale 2"), so a cast that went through shows whose turn it was. A pet's interrupts count for its owner;
+  - dispels;
   - the damage done to each enemy.
 - Damage-taken tables list only the top 5 players per ability, so `mapping/events.py` adds up the per-player shares from the damage events itself.
 - To look at real report data, run `wcl-fetch`.
@@ -197,7 +198,7 @@ The comparison covers each kill's first seconds up to the pull's duration and `R
 - hits a player took from an ability per enemy cast of it, not per minute, so a short wipe compares with a whole kill. Only abilities that some player took more than `HIT_RATE_MARGIN` times as often as anyone in the kills are listed;
 - dispels, against the kills'.
 
-`kept_kills` in `warcraftlogs/wiring.py` fetches each kill once while the bot runs, for about 15 API points. A kill that can't be fetched is logged and left out, and the analysis goes on without it. The comparison adds about 2 KB to the prompt.
+`kept_kills` in `warcraftlogs/wiring.py` fetches each kill once while the bot runs, for 16 API points. A kill that can't be fetched is logged and left out, and the analysis goes on without it. The comparison adds about 2 KB to the prompt.
 
 To add a boss's references, take two or three public kills on its difficulty. Check with `wcl-fetch` that they are different kills: two logs of the same kill, recorded by two players, have the same players. The encounter id is `fight.encounter_id` in `wcl-fetch` output.
 

@@ -1,19 +1,31 @@
 """Interrupts, dispels and damage to enemies, from the fight's tables."""
 
 from collections import Counter
+from collections.abc import Mapping
 
-from whowipedus.schemas.logs import Dispel, Interrupt, NamedAmount
-from whowipedus.warcraftlogs.mapping.common import Json, table_entries
+from whowipedus.schemas.logs import (
+    Dispel,
+    Interrupt,
+    NamedAmount,
+    PlayerInterrupts,
+    UninterruptedCast,
+)
+from whowipedus.warcraftlogs.mapping.common import Json, seconds, table_entries
 
 
-def map_interrupts(table: Json) -> tuple[Interrupt, ...]:
+def map_interrupts(
+    table: Json, times: Mapping[int, tuple[PlayerInterrupts, ...]]
+) -> tuple[Interrupt, ...]:
+    """Each spell in the Interrupts table, with `times` (events.interrupt_times) for who
+    interrupted it."""
     return tuple(
         Interrupt(
             ability=spell["name"],
             started=int(spell.get("spellsBegun", 0)),
             interrupted=int(spell.get("spellsInterrupted", 0)),
             completed=int(spell.get("spellsCompleted", 0)),
-            by=_per_player(spell),
+            by=times.get(spell.get("guid", 0), ()),
+            missed=_missed_casts(spell),
         )
         for spell in _spell_entries(table)
     )
@@ -42,6 +54,16 @@ def map_damage_to_enemies(table: Json) -> tuple[NamedAmount, ...]:
 def _spell_entries(table: Json) -> list[Json]:
     """The Interrupts and Dispels tables nest their per-spell entries one level deeper."""
     return [spell for group in table_entries(table) for spell in group.get("entries") or []]
+
+
+def _missed_casts(spell: Json) -> tuple[UninterruptedCast, ...]:
+    """The table numbers enemies that share a name ("Weakened Doomscale 2"), and times each
+    cast in ms from the pull, where events count from the report's start."""
+    casts = (
+        UninterruptedCast(cast["name"], seconds(cast["timestamp"], 0))
+        for cast in spell.get("missedCasts") or []
+    )
+    return tuple(sorted(casts, key=lambda cast: cast.time))
 
 
 def _per_player(spell: Json) -> tuple[NamedAmount, ...]:

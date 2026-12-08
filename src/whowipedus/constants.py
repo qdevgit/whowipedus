@@ -15,7 +15,7 @@ DEFAULT_ANALYZER = AnalyzerName.CLAUDE_TERMINAL
 
 # Kills of a boss by other raids that each pull of it is compared with, by (encounter id,
 # difficulty). Public reports only. Two logs of the same kill add nothing: check that the
-# players differ. Each kill is fetched once while the bot runs, for about 15 points of the
+# players differ. Each kill is fetched once while the bot runs, for 16 points of the
 # Warcraft Logs API limit.
 REFERENCE_KILLS: Mapping[tuple[int, str], tuple[ReportRef, ...]] = MappingProxyType(
     {
@@ -34,7 +34,7 @@ REFERENCE_MARGIN_SECONDS = 5.0
 HIT_RATE_MARGIN = 1.25
 
 # A watched report is listed this often. A listing costs 1 point of Warcraft Logs' API limit
-# (1000 points an hour for a client), and fetching a fight about 15.
+# (1000 points an hour for a client), and fetching a fight 16.
 WATCH_POLL_SECONDS = 30.0
 # A watch stops after this many failed listings in a row (10 minutes): Warcraft Logs is down,
 # or the token no longer works.
