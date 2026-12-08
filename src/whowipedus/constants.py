@@ -134,10 +134,10 @@ BOSS_NOTES: Mapping[tuple[int, str], str] = MappingProxyType(
 - Timeline, the same in every pull: Stage Two at 2:54, the Intermission at 5:19, Stage Three \
 at about 6:12, kills at about 10:00. Rage of the Shackled at 2:25, 4:54 and 9:43.
 - Raid damage nobody avoids: Necrotic Vapors (stacks all pull long), Rage of the Shackled, \
-Mephitic Thrash, Blight Vein, Circling Prey. Spectral Coils hit everyone, and less the more \
-players stand within 10 yards of the coil. Soul Constrictor marks who soaked one, and they \
-can't soak the next; players the coil killed don't get it, so don't count soakers from it \
-when the coil killed players.
+Mephitic Thrash, Blight Vein (6 hits each: see Grasping Fangs), Circling Prey. Spectral \
+Coils hit everyone, and less the more players stand within 10 yards of the coil. Soul \
+Constrictor marks who soaked one, and they can't soak the next; players the coil killed \
+don't get it, so don't count soakers from it when the coil killed players.
 - Tank damage: Melee, Mother's Wrath, Stone Venom, Hobbled, Toxic Incubation and Toxic Burn \
 (a tank takes the venom stream aimed at the Wretch), Poisonous Bite (Blightscale Rawling's \
 stacking poison, dispellable), Desperate Thrash (a Weakened Doomscale's cone).
@@ -156,9 +156,15 @@ her tail had no tank in reach, the tanks' fault.
 - Smaller things to dodge: Falling Debris (during Rage of the Shackled), Toxic Womb (where a \
 Wretch lands), Call of the Serpent, Virulent Spit, Petrifying Sting (players within 10 yards \
 of its target). Kills take a few hits of these too: go by hit_rates.
-- Grasping Fangs (about 3:17): the fanged players must snap them on time. One who took more \
-Grasping Fangs ticks than the others snapped late, and every late snap prolongs Blight Vein \
-on the whole raid.
+- Grasping Fangs (about 3:17) fangs six players. Each fang that comes off, snapped or with \
+its player dead, puts a stack of Blight Vein on the raid, which ticks every 2 s until 4 s \
+after the last stack. In every kill one fang comes off at 3:20-3:28 and the other five \
+together at 3:33-3:38: two Blight Vein waves, 6 hits each. Then the fangs went right, \
+whatever the Grasping Fangs ticks: only three of the six take them, unevenly, 3 to 11 each. \
+Only Blight Vein median_hits above 6, or a third wave, mean a fang came off late, or early \
+with its player's death: name a fanged player who died before the last wave, and one with \
+12 or more Grasping Fangs ticks (kills: at most 10). If neither, the late one is among the \
+three without ticks, whom the data can't tell apart: say so.
 - Kicks: Malice (Doomscale Warden), Anguished Cry (Weakened Doomscale: heavy damage and a 6 s \
 stun within 60 yards), Vicious Echoes (Blightscale Shrieker). Kills kick every cast.
 - Adds enrage 25 s (Rawlings) or 30 s (Wretches, Shriekers) after they spawn, and then cast \
