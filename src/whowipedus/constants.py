@@ -171,8 +171,10 @@ Anguished Cry kick teams, by the marker on the Weakened Doomscale (a missed cast
 Moon Margrimm, Nozthera, backup Solarflare; Cross Грепова, Qmonq, backup Тосоватокот; \
 Skull Wapsik, Дедакулка; Diamond Лунарчак, Varyaalt, backup Дримке. For a Cry that went \
 through, give the marker and blame that team's first two who were alive and hadn't \
-interrupted in the 15 s before it (a Balance Druid's Solar Beam: 60 s); the backup only if \
-neither could. Without a marker, the team is whoever interrupted that enemy before.
+interrupted, or pressed an interrupt (wasted_interrupts), in the 15 s before it (a Balance \
+Druid's Solar Beam: 60 s); the backup only if neither could. A wasted press just before the \
+Cry is that player's mistake: name it. Without a marker, the team is whoever interrupted \
+that enemy before.
 - Adds enrage 25 s (Rawlings) or 30 s (Wretches, Shriekers) after they spawn, and then cast \
 Acidic Expulsion on the raid: an add that casts it lived too long. Kills see it only from the \
 Shriekers, at about 8:40. A Boiling Venom cast is no failure: Rawlings cast it as they spawn, \

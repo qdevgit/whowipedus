@@ -200,3 +200,5 @@ class FightData:
     interrupts: tuple[Interrupt, ...]
     dispels: tuple[Dispel, ...]
     damage_to_enemies: tuple[NamedAmount, ...]  # damage players dealt to each enemy, most first
+    # interrupt casts that interrupted nothing, per player: their interrupt was then on cooldown
+    wasted_interrupts: tuple[PlayerTimes, ...] = ()

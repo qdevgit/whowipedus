@@ -37,7 +37,11 @@ from whowipedus.warcraftlogs.mapping.events import (
 )
 from whowipedus.warcraftlogs.mapping.fight_data import map_fight_data
 from whowipedus.warcraftlogs.mapping.fights import map_fight, map_fight_listing
-from whowipedus.warcraftlogs.mapping.players import cooldown_casts, map_players
+from whowipedus.warcraftlogs.mapping.players import (
+    cooldown_casts,
+    map_players,
+    wasted_interrupts,
+)
 from whowipedus.warcraftlogs.mapping.tables import (
     map_damage_to_enemies,
     map_dispels,
@@ -394,6 +398,28 @@ def test_interrupt_times_name_each_enemy_and_count_a_pets_for_its_owner() -> Non
         ),
         104: (PlayerInterrupts("Healer", "Big Boss", (40.0,)),),
     }
+
+
+def test_wasted_interrupts_are_interrupt_casts_that_interrupted_nothing() -> None:
+    abilities = {**ABILITY_NAMES, 200: "Pummel", 201: "Spell Lock"}
+
+    def cast(source: int, ability: int, time: float) -> Json:
+        return {"type": "cast", "sourceID": source, "abilityGameID": ability, "timestamp": at(time)}
+
+    casts = [
+        cast(1, 200, 10.0),  # landed
+        cast(1, 200, 30.0),  # wasted
+        cast(1, 200, 30.5),  # the same press logged twice
+        cast(4, 201, 40.0),  # the Wolf's, wasted: Лунарчак's
+        cast(2, 102, 50.0),  # not an interrupt
+        cast(50, 200, 60.0),  # an enemy's
+    ]
+    kicks = [{"type": "interrupt", "sourceID": 1, "timestamp": at(10.2)}]
+
+    assert wasted_interrupts(casts, kicks, PLAYER_IDS, {4: 3}, NAMES, abilities, START) == (
+        PlayerTimes("Tank", (30.0,)),
+        PlayerTimes("Лунарчак", (40.0,)),
+    )
 
 
 def test_enemy_markers_name_each_enemys_last_marker() -> None:

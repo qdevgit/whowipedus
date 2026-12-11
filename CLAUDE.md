@@ -182,7 +182,7 @@ Channel: create `channels/<name>.py` with `run`, then do steps 3 and 4 for its s
   - the first five deaths (`FULL_RECAP_DEATHS` in `mapping/deaths.py`) with Warcraft Logs' death recap, and the later ones with only who died, when and from what. After five deaths a raid has almost always wiped, and the later recaps would be a large part of the prompt;
   - damage taken from each enemy ability, with every player's share;
   - enemy casts, and enemy debuffs on players;
-  - interrupts: for each spell players can interrupt, when each player interrupted each enemy, and each cast that went through, by which enemy and with the raid marker on it. Enemies that share a name are numbered as Warcraft Logs numbers them ("Weakened Doomscale 2"), so a cast that went through shows whose turn it was. A pet's interrupts count for its owner;
+  - interrupts: for each spell players can interrupt, when each player interrupted each enemy, and each cast that went through, by which enemy and with the raid marker on it. Enemies that share a name are numbered as Warcraft Logs numbers them ("Weakened Doomscale 2"), so a cast that went through shows whose turn it was. A pet's interrupts count for its owner. Interrupt casts that interrupted nothing (`wasted_interrupts`, spells in `cooldowns.INTERRUPTS`), per player: that player's interrupt was on cooldown;
   - dispels;
   - the damage done to each enemy.
 - Damage-taken tables list only the top 5 players per ability, so `mapping/events.py` adds up the per-player shares from the damage events itself.

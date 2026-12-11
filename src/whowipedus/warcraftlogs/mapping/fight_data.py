@@ -19,7 +19,7 @@ from whowipedus.warcraftlogs.mapping.events import (
     map_enemy_casts,
 )
 from whowipedus.warcraftlogs.mapping.fights import map_fight
-from whowipedus.warcraftlogs.mapping.players import cooldown_casts, map_players
+from whowipedus.warcraftlogs.mapping.players import cooldown_casts, map_players, wasted_interrupts
 from whowipedus.warcraftlogs.mapping.tables import (
     map_damage_to_enemies,
     map_dispels,
@@ -33,11 +33,11 @@ def map_fight_data(
     raw_fight: Json,
     tables: Json,
     *,
-    enemy_casts: Sequence[Json],  # read twice: casts and markers
+    enemy_casts: Sequence[Json],  # read twice, as are casts and interrupts
     debuffs: Iterable[Json],
-    casts: Iterable[Json],
+    casts: Sequence[Json],
     damage_taken: Iterable[Json],
-    interrupts: Iterable[Json],
+    interrupts: Sequence[Json],
 ) -> FightData:
     """Everything about one fight. `tables` holds the fight query's tables, by alias."""
     start = float(raw_fight["startTime"])
@@ -65,4 +65,7 @@ def map_fight_data(
         ),
         dispels=map_dispels(tables["dispels"]),
         damage_to_enemies=map_damage_to_enemies(tables["enemyDamageTaken"]),
+        wasted_interrupts=wasted_interrupts(
+            casts, interrupts, player_ids, owners, names, abilities, start
+        ),
     )

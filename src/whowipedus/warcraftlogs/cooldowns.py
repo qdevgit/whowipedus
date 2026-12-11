@@ -158,6 +158,30 @@ UTILITY = frozenset(
     }
 )
 
+# Players' interrupt spells. A cast of one that interrupted nothing goes into the prompt, so a
+# kicker whose interrupt was on cooldown when an enemy's cast went through shows. The casts
+# that interrupted something are in the fight's interrupts already.
+INTERRUPTS = frozenset(
+    {
+        "Pummel",
+        "Mind Freeze",
+        "Kick",
+        "Rebuke",
+        "Skull Bash",
+        "Solar Beam",
+        "Wind Shear",
+        "Counterspell",
+        "Counter Shot",
+        "Muzzle",
+        "Spear Hand Strike",
+        "Disrupt",
+        "Spell Lock",
+        "Axe Toss",
+        "Quell",
+        "Silence",
+    }
+)
+
 COOLDOWN_KINDS = MappingProxyType(
     {
         name: kind
