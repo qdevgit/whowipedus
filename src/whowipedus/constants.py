@@ -167,14 +167,10 @@ with its player's death: name a fanged player who died before the last wave, and
 three without ticks, whom the data can't tell apart: say so.
 - Kicks: Malice (Doomscale Warden), Anguished Cry (Weakened Doomscale: heavy damage and a 6 s \
 stun within 60 yards), Vicious Echoes (Blightscale Shrieker). Kills kick every cast. \
-Anguished Cry kick teams, by the marker on the Weakened Doomscale (a missed cast's marker): \
-Moon Margrimm, Nozthera, backup Solarflare; Cross Грепова, Qmonq, backup Тосоватокот; \
-Skull Wapsik, Дедакулка; Diamond Лунарчак, Varyaalt, backup Дримке. For a Cry that went \
-through, give the marker and blame that team's first two who were alive and hadn't \
-interrupted, or pressed an interrupt (wasted_interrupts), in the 15 s before it (a Balance \
-Druid's Solar Beam: 60 s); the backup only if neither could. A wasted press just before the \
-Cry is that player's mistake: name it. Without a marker, the team is whoever interrupted \
-that enemy before.
+For an Anguished Cry that went through, give the marker on the Weakened Doomscale (a missed \
+cast's marker): kick teams go by marker and change from raid to raid, so name the marker, \
+not the team. A wasted interrupt press (wasted_interrupts) in the few seconds before the Cry \
+is that player's mistake: name it. Without a marker, say whoever interrupted that enemy before.
 - Adds enrage 25 s (Rawlings) or 30 s (Wretches, Shriekers) after they spawn, and then cast \
 Acidic Expulsion on the raid: an add that casts it lived too long. Kills see it only from the \
 Shriekers, at about 8:40. A Boiling Venom cast is no failure: Rawlings cast it as they spawn, \
