@@ -29,6 +29,7 @@ from whowipedus.warcraftlogs.cooldowns import (
 from whowipedus.warcraftlogs.mapping.common import Json, ability_names, actor_names
 from whowipedus.warcraftlogs.mapping.deaths import map_deaths
 from whowipedus.warcraftlogs.mapping.events import (
+    enemy_markers,
     interrupt_times,
     map_damage_taken,
     map_debuffs,
@@ -395,6 +396,25 @@ def test_interrupt_times_name_each_enemy_and_count_a_pets_for_its_owner() -> Non
     }
 
 
+def test_enemy_markers_name_each_enemys_last_marker() -> None:
+    def cast(source: int, instance: int | None, marker: int | None) -> Json:
+        event: Json = {"type": "cast", "sourceID": source, "abilityGameID": 103}
+        if instance is not None:
+            event["sourceInstance"] = instance
+        return event if marker is None else {**event, "sourceMarker": marker}
+
+    events = [
+        cast(51, 1, 5),
+        cast(51, 2, 7),
+        cast(51, 2, 8),  # marked again: the last marker counts
+        cast(51, 3, None),
+        cast(50, None, 0),
+        cast(1, None, 8),  # a marked player
+    ]
+
+    assert enemy_markers(events, FRIENDLY, NAMES) == {"Add 1": "Moon", "Add 2": "Skull"}
+
+
 def test_map_interrupts_adds_who_interrupted_and_the_casts_that_went_through() -> None:
     interrupts = table(
         {
@@ -416,14 +436,14 @@ def test_map_interrupts_adds_who_interrupted_and_the_casts_that_went_through() -
     )
     kicks = (PlayerInterrupts("Tank", "Add 1", (10.0, 30.0)),)
 
-    assert map_interrupts(interrupts, {103: kicks}) == (
+    assert map_interrupts(interrupts, {103: kicks}, {"Add 2": "Skull"}) == (
         Interrupt(
             "Anguished Cry",
             15,
             13,
             2,
             kicks,
-            (UninterruptedCast("Add 1", 31.8), UninterruptedCast("Add 2", 317.8)),
+            (UninterruptedCast("Add 1", 31.8), UninterruptedCast("Add 2", 317.8, "Skull")),
         ),
         Interrupt("Malice", 2, 2, 0, (), ()),
     )

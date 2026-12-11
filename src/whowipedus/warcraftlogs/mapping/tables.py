@@ -14,10 +14,13 @@ from whowipedus.warcraftlogs.mapping.common import Json, seconds, table_entries
 
 
 def map_interrupts(
-    table: Json, times: Mapping[int, tuple[PlayerInterrupts, ...]]
+    table: Json,
+    times: Mapping[int, tuple[PlayerInterrupts, ...]],
+    markers: Mapping[str, str],
 ) -> tuple[Interrupt, ...]:
     """Each spell in the Interrupts table, with `times` (events.interrupt_times) for who
-    interrupted it."""
+    interrupted it, and `markers` (events.enemy_markers) for the raid marker on each enemy
+    whose cast went through."""
     return tuple(
         Interrupt(
             ability=spell["name"],
@@ -25,7 +28,7 @@ def map_interrupts(
             interrupted=int(spell.get("spellsInterrupted", 0)),
             completed=int(spell.get("spellsCompleted", 0)),
             by=times.get(spell.get("guid", 0), ()),
-            missed=_missed_casts(spell),
+            missed=_missed_casts(spell, markers),
         )
         for spell in _spell_entries(table)
     )
@@ -56,11 +59,11 @@ def _spell_entries(table: Json) -> list[Json]:
     return [spell for group in table_entries(table) for spell in group.get("entries") or []]
 
 
-def _missed_casts(spell: Json) -> tuple[UninterruptedCast, ...]:
+def _missed_casts(spell: Json, markers: Mapping[str, str]) -> tuple[UninterruptedCast, ...]:
     """The table numbers enemies that share a name ("Weakened Doomscale 2"), and times each
     cast in ms from the pull, where events count from the report's start."""
     casts = (
-        UninterruptedCast(cast["name"], seconds(cast["timestamp"], 0))
+        UninterruptedCast(cast["name"], seconds(cast["timestamp"], 0), markers.get(cast["name"]))
         for cast in spell.get("missedCasts") or []
     )
     return tuple(sorted(casts, key=lambda cast: cast.time))

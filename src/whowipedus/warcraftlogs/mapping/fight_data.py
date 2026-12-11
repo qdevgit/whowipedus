@@ -1,6 +1,6 @@
 """Everything about one fight, put together from the other mappers."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from whowipedus.schemas.logs import FightData
 from whowipedus.warcraftlogs.mapping.common import (
@@ -12,6 +12,7 @@ from whowipedus.warcraftlogs.mapping.common import (
 )
 from whowipedus.warcraftlogs.mapping.deaths import map_deaths
 from whowipedus.warcraftlogs.mapping.events import (
+    enemy_markers,
     interrupt_times,
     map_damage_taken,
     map_debuffs,
@@ -32,7 +33,7 @@ def map_fight_data(
     raw_fight: Json,
     tables: Json,
     *,
-    enemy_casts: Iterable[Json],
+    enemy_casts: Sequence[Json],  # read twice: casts and markers
     debuffs: Iterable[Json],
     casts: Iterable[Json],
     damage_taken: Iterable[Json],
@@ -59,7 +60,9 @@ def map_fight_data(
         damage_taken=map_damage_taken(damage_taken, player_ids, friendly, names, abilities),
         enemy_casts=map_enemy_casts(enemy_casts, friendly, names, abilities, start),
         debuffs=map_debuffs(debuffs, player_ids, friendly, names, abilities, start),
-        interrupts=map_interrupts(tables["interrupts"], interrupted),
+        interrupts=map_interrupts(
+            tables["interrupts"], interrupted, enemy_markers(enemy_casts, friendly, names)
+        ),
         dispels=map_dispels(tables["dispels"]),
         damage_to_enemies=map_damage_to_enemies(tables["enemyDamageTaken"]),
     )
