@@ -160,6 +160,7 @@ class PlayerInterrupts:
 class UninterruptedCast:
     enemy: str  # numbered as in PlayerInterrupts
     time: float
+    marker: str | None = None  # the raid marker on the enemy ("Skull"), if it had one
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,3 +200,5 @@ class FightData:
     interrupts: tuple[Interrupt, ...]
     dispels: tuple[Dispel, ...]
     damage_to_enemies: tuple[NamedAmount, ...]  # damage players dealt to each enemy, most first
+    # interrupt casts that interrupted nothing, per player: their interrupt was then on cooldown
+    wasted_interrupts: tuple[PlayerTimes, ...] = ()

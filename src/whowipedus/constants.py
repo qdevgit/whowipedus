@@ -166,7 +166,11 @@ with its player's death: name a fanged player who died before the last wave, and
 12 or more Grasping Fangs ticks (kills: at most 10). If neither, the late one is among the \
 three without ticks, whom the data can't tell apart: say so.
 - Kicks: Malice (Doomscale Warden), Anguished Cry (Weakened Doomscale: heavy damage and a 6 s \
-stun within 60 yards), Vicious Echoes (Blightscale Shrieker). Kills kick every cast.
+stun within 60 yards), Vicious Echoes (Blightscale Shrieker). Kills kick every cast. \
+For an Anguished Cry that went through, give the marker on the Weakened Doomscale (a missed \
+cast's marker): kick teams go by marker and change from raid to raid, so name the marker, \
+not the team. A wasted interrupt press (wasted_interrupts) in the few seconds before the Cry \
+is that player's mistake: name it. Without a marker, say whoever interrupted that enemy before.
 - Adds enrage 25 s (Rawlings) or 30 s (Wretches, Shriekers) after they spawn, and then cast \
 Acidic Expulsion on the raid: an add that casts it lived too long. Kills see it only from the \
 Shriekers, at about 8:40. A Boiling Venom cast is no failure: Rawlings cast it as they spawn, \

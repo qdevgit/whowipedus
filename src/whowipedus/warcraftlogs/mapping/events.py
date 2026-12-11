@@ -20,6 +20,18 @@ from whowipedus.warcraftlogs.mapping.common import (
     seconds,
 )
 
+# Warcraft Logs' sourceMarker: the raid target icons in the game's order.
+RAID_MARKERS = {
+    1: "Star",
+    2: "Circle",
+    3: "Diamond",
+    4: "Triangle",
+    5: "Moon",
+    6: "Square",
+    7: "Cross",
+    8: "Skull",
+}
+
 
 def map_damage_taken(
     events: Iterable[Json],
@@ -125,6 +137,20 @@ def interrupt_times(
         )
         for spell, by_player in times.items()
     }
+
+
+def enemy_markers(
+    enemy_casts: Iterable[Json], friendly: set[int], names: Mapping[int, str]
+) -> dict[str, str]:
+    """The raid marker each enemy had when it last cast, by its name numbered as in the
+    Interrupts table. Warcraft Logs puts it in a cast's sourceMarker, 1 to 8."""
+    markers: dict[str, str] = {}
+    for event in enemy_casts:
+        source = event.get("sourceID", ENVIRONMENT_ID)
+        marker = RAID_MARKERS.get(event.get("sourceMarker") or 0)
+        if marker and source not in friendly:
+            markers[_enemy_name(names, source, event.get("sourceInstance"))] = marker
+    return markers
 
 
 def _enemy_name(names: Mapping[int, str], actor_id: int, instance: int | None) -> str:

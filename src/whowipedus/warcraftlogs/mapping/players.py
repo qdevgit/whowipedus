@@ -4,12 +4,13 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 
-from whowipedus.schemas.logs import Cooldown, Player
-from whowipedus.warcraftlogs.cooldowns import COOLDOWN_KINDS
+from whowipedus.schemas.logs import Cooldown, Player, PlayerTimes
+from whowipedus.warcraftlogs.cooldowns import COOLDOWN_KINDS, INTERRUPTS
 from whowipedus.warcraftlogs.mapping.common import (
     ENVIRONMENT_ID,
     Json,
     ability_name,
+    actor_name,
     entries_by_id,
     per_second,
     percent,
@@ -22,6 +23,8 @@ ROLE_ORDER = MappingProxyType({"tank": 0, "healer": 1, "dps": 2})
 # channel such as Divine Hymn or Tranquility logs a cast per tick, about 1 s apart, and some
 # spells log two casts at once.
 SAME_USE_SECONDS = 2.0
+# An interrupt cast and the interrupt event it caused are logged this close together at most.
+LANDED_SECONDS = 1.0
 
 
 def map_players(
@@ -104,6 +107,37 @@ def cooldown_casts(
         uses = tuple(_uses(cast_times))
         by_player[player].append(Cooldown(name, COOLDOWN_KINDS[name], uses))
     return {player: tuple(cooldowns) for player, cooldowns in by_player.items()}
+
+
+def wasted_interrupts(
+    casts: Iterable[Json],
+    interrupts: Iterable[Json],
+    player_ids: set[int],
+    owners: Mapping[int, int],
+    names: Mapping[int, str],
+    abilities: Mapping[int, str],
+    start: float,
+) -> tuple[PlayerTimes, ...]:
+    """Per player, when they cast an interrupt spell that interrupted nothing: no interrupt
+    event of theirs within LANDED_SECONDS. A pet's count for its owner."""
+    landed: defaultdict[int, list[float]] = defaultdict(list)
+    for event in interrupts:
+        player = owners.get(event.get("sourceID", ENVIRONMENT_ID), event.get("sourceID"))
+        if event.get("type") == "interrupt" and player in player_ids:
+            landed[player].append(seconds(event["timestamp"], start))
+    times: defaultdict[int, list[float]] = defaultdict(list)
+    for event in casts:
+        player = owners.get(event.get("sourceID", ENVIRONMENT_ID), event.get("sourceID"))
+        name = ability_name(abilities, event.get("abilityGameID", 0))
+        if event.get("type") != "cast" or player not in player_ids or name not in INTERRUPTS:
+            continue
+        time = seconds(event["timestamp"], start)
+        if all(abs(time - kick) > LANDED_SECONDS for kick in landed[player]):
+            times[player].append(time)
+    return tuple(
+        PlayerTimes(actor_name(names, player), tuple(_uses(player_times)))
+        for player, player_times in times.items()
+    )
 
 
 def _uses(cast_times: list[float]) -> list[float]:
